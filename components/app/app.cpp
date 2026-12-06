@@ -9,6 +9,7 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
+#include "sinkhole/chip_temp.hpp"
 #include "sinkhole/events.hpp"
 #include "sinkhole/log_buffer.hpp"
 #include "sinkhole/memory.hpp"
@@ -53,6 +54,7 @@ void App::start()
     if (config_.usingDefaultAdminPassword())
         ESP_LOGW(TAG, "web admin still uses the default password: change it in Settings");
 
+    chip_temp::start();  // dashboard figure; no-op on the classic ESP32
     store_.begin();
     custom_.load();
     allow_.load();

@@ -1,7 +1,7 @@
 // Host unit tests for the platform-independent parts (hash table, DNS packet
 // handling). No ESP-IDF needed, run from the repo root:
 //   g++ -std=c++20 -Icomponents/blocklist/include -Icomponents/dns/include -Icomponents/notify/include
-//       -Icomponents/web/include test/host/test_logic.cpp -o test_logic
+//       -Icomponents/web/include -Icomponents/core/include test/host/test_logic.cpp -o test_logic
 //   ./test_logic [LIST.bin DOMAINS.txt]
 // With a list built by tools/build_blocklist.py and its source domains, it also
 // checks that every domain is blocked (directly or through a listed parent) and
@@ -23,6 +23,7 @@
 #include "sinkhole/hash_table.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
+#include "sinkhole/tx_power.hpp"
 
 using namespace sinkhole;
 
@@ -654,6 +655,41 @@ static void testBackupReader()
     CHECK(readBackup(r, "format=1\nsettings=aGVsbG8=\n", 4) == damaged);
 }
 
+// Wi-Fi transmit power: the settings form, and the level each mode applies.
+static void testTxPower()
+{
+    uint8_t mode = 99;
+    int8_t q = 0;
+    CHECK(tx::parse("auto", "", &mode, &q) && mode == tx::Auto);
+    CHECK(tx::parse("full", nullptr, &mode, &q) && mode == tx::Full);
+    CHECK(tx::parse("reduced", "", &mode, &q) && mode == tx::Reduced);
+    CHECK(tx::parse("custom", "2", &mode, &q) && mode == tx::Custom && q == 8);
+    CHECK(tx::parse("custom", "8.5", &mode, &q) && q == 34);
+    CHECK(tx::parse("custom", "13.25", &mode, &q) && q == 53);
+    CHECK(tx::parse("custom", "21", &mode, &q) && q == 84);
+    // Invalid input changes nothing.
+    mode = tx::Full;
+    q = 40;
+    CHECK(!tx::parse("custom", "1.5", &mode, &q));   // below 2 dBm
+    CHECK(!tx::parse("custom", "22", &mode, &q));    // above 21 dBm
+    CHECK(!tx::parse("custom", "", &mode, &q));      // custom needs a level
+    CHECK(!tx::parse("custom", "8,5", &mode, &q));   // not a number
+    CHECK(!tx::parse("custom", "8.5dBm", &mode, &q));
+    CHECK(!tx::parse("max", "", &mode, &q));
+    CHECK(mode == tx::Full && q == 40);
+
+    // Levels: Full and Reduced never move; Auto falls back to 8.5 dBm, Custom to full.
+    CHECK(tx::target(tx::Full, 8, false) == tx::kFullQdbm && tx::target(tx::Full, 8, true) == tx::kFullQdbm);
+    CHECK(tx::target(tx::Reduced, 8, true) == tx::kReducedQdbm);
+    CHECK(tx::target(tx::Auto, 8, false) == tx::kFullQdbm && tx::target(tx::Auto, 8, true) == tx::kReducedQdbm);
+    CHECK(tx::target(tx::Custom, 8, false) == 8 && tx::target(tx::Custom, 8, true) == tx::kFullQdbm);
+    // A stored level out of range (old or edited backup) is clamped, never passed on.
+    CHECK(tx::target(tx::Custom, 0, false) == tx::kMinQdbm && tx::target(tx::Custom, 120, false) == tx::kMaxQdbm);
+    CHECK(tx::target(7, 8, false) == tx::kFullQdbm);  // unknown mode (newer firmware wrote it): full, like Auto
+    CHECK(tx::fallsBack(tx::Auto) && tx::fallsBack(tx::Custom) && !tx::fallsBack(tx::Full) && !tx::fallsBack(tx::Reduced));
+    CHECK(std::strcmp(tx::name(tx::Custom), "custom") == 0 && std::strcmp(tx::name(9), "auto") == 0);
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -666,6 +702,7 @@ int main(int argc, char** argv)
     testBypassGuard();
     testNotifyParse();
     testBackupReader();
+    testTxPower();
     std::printf(failures ? "%d FAILED\n" : "all host tests passed\n", failures);
     return failures ? 1 : 0;
 }

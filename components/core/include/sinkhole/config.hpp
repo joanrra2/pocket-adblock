@@ -52,7 +52,7 @@ struct Settings {
     uint32_t ipAddr, ipMask, ipGw, ipDns;  // network byte order
 
     // ---- v4 ----
-    uint8_t txPower;  // TxPower
+    uint8_t txPower;  // tx::Mode (sinkhole/tx_power.hpp)
 
     // ---- v5 ----
     uint32_t upstreamIp2;  // backup resolver raced against the primary, 0 = none
@@ -100,6 +100,9 @@ struct Settings {
     uint8_t adminHash[32];  // NOSONAR fixed blob layout stored in NVS
     uint8_t adminSalt[16];  // NOSONAR fixed blob layout stored in NVS
     uint32_t adminIter;
+
+    // ---- v16 ----
+    int8_t txQdbm;  // tx::Custom level in 0.25 dBm (8 = 2 dBm .. 84 = 21 dBm)
 };
 
 // Notifications (CONFIG_SINKHOLE_NOTIFY builds). Their own NVS blob ("notify"),
@@ -117,13 +120,11 @@ struct NotifySettings {
     bool notifyCommands;    // accept remote commands
 };
 
-enum TxPower : uint8_t { TxAuto = 0, TxFull = 1, TxReduced = 2 };
-
 class Config {
 public:
     // Bump when fields are appended to Settings, and add the previous version's
     // byte length to Config::validBytes() so stored settings migrate.
-    static constexpr uint16_t kVersion = 15;
+    static constexpr uint16_t kVersion = 16;
 
     esp_err_t load();  // defaults if missing / older version
     Settings get();    // copy, thread-safe (~1 KB: avoid on small stacks)

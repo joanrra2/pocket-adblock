@@ -61,9 +61,11 @@ public:
     esp_err_t forgetStation();                                 // clear creds, AP on
     void reconnect();                                          // retry now
     void reconfigureStation();                                 // creds/IP changed: apply + reconnect (deferred)
-    void applyTxPower();                                       // after Settings::txPower changes
+    void applyTxPower();                                       // pinned/boot level, or after a fallback switch
+    void txSettingChanged();                                   // after Settings::txPower or txQdbm change
     float txPowerDbm() const;
-    bool txReduced() const { return lowTx_; }
+    bool txReduced() const;   // Auto mode is at the reduced level
+    bool txFallback() const;  // Custom mode fell back to full power (the link kept failing)
     esp_err_t applyAccessPoint();                              // after AP settings change
     void forceAp(uint32_t minutes);                            // BOOT button
 
@@ -129,7 +131,8 @@ private:
     std::atomic<bool> configured_{false};
     std::atomic<bool> selfDisconnect_{false};
     std::atomic<bool> scanning_{false};
-    std::atomic<bool> lowTx_{false};  // Auto mode currently at reduced power
+    // Auto mode: at the reduced level. Custom mode: fell back to full power.
+    std::atomic<bool> lowTx_{false};
     Mutex scanMu_;
     wifi_ap_record_t raw_[32];  // driver scan records, only touched under scanMu_
     std::atomic<bool> apOn_{true};

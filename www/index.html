@@ -213,7 +213,7 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
     <div class="list" id="nets"></div>
     <form data-f="wifi"><label for="f-wifi-ssid">Network</label><input id="f-wifi-ssid" name="ssid" required><label for="f-wifi-pass">Password</label><input id="f-wifi-pass" name="pass" type="password" autocomplete="current-password">
      <div class="row mt"><button class="btn p">Connect</button><button class="btn" type="button" data-a="reconnect">Reconnect</button><button class="btn d" type="button" data-a="forget">Forget</button></div></form>
-    <form data-f="radio"><label for="f-radio-tx">Transmit power <span id="txnow"></span></label><div class="row"><select id="f-radio-tx" name="tx" style="flex:1"><option value="auto">Auto (drops to 8.5 dBm if the link keeps failing)</option><option value="full">Full</option><option value="reduced">Reduced, 8.5 dBm</option></select><button class="btn">Save</button></div></form></div>
+    <form data-f="radio"><label for="f-radio-tx">Transmit power <span id="txnow"></span></label><div class="row"><select id="f-radio-tx" name="tx" style="flex:1"><option value="auto">Auto</option><option value="full">Full</option><option value="reduced">Reduced, 8.5 dBm</option><option value="custom">Custom level</option></select><label class="sr" for="f-radio-dbm">Level</label><select id="f-radio-dbm" name="dbm" hidden><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="7">7 dBm</option><option value="8.5">8.5 dBm</option><option value="11">11 dBm</option><option value="13">13 dBm</option><option value="15">15 dBm</option><option value="17">17 dBm</option><option value="19.5">19.5 dBm</option></select><button class="btn">Save</button></div><div class="mu" id="txhelp" style="font-size:13px;margin-top:6px"></div></form></div>
    <div class="card"><h2>Setup access point</h2><div class="mu" id="ast"></div>
     <form data-f="ap"><label for="f-ap-ssid">Name (empty = Sinkhole-XXXX)</label><input id="f-ap-ssid" name="ssid">
      <label for="f-ap-pass">New password (8+ characters, empty = keep)</label><input id="f-ap-pass" name="pass" type="password" autocomplete="new-password">
@@ -342,7 +342,15 @@ const ES={
 'Upload a firmware image (pocket-adblock.bin)':'Sube una imagen de firmware (pocket-adblock.bin)','Install':'Instalar',
 "The device restarts into the new image and goes back to the previous one automatically if it doesn't come up healthy within a minute.":'El dispositivo se reinicia con la nueva imagen y vuelve a la anterior automáticamente si no arranca bien en un minuto.',
 'Restart device':'Reiniciar dispositivo','Your Wi-Fi':'Tu Wi-Fi','Scan networks':'Buscar redes','Connect':'Conectar','Reconnect':'Reconectar','Forget':'Olvidar', // NOSONAR translations ("Password" is a UI word, not a credential)
-'Transmit power':'Potencia de transmisión','Auto (drops to 8.5 dBm if the link keeps failing)':'Automática (baja a 8,5 dBm si la conexión sigue fallando)','Full':'Máxima','Reduced, 8.5 dBm':'Reducida, 8,5 dBm',
+'Transmit power':'Potencia de transmisión','Auto':'Automática','Full':'Máxima','Reduced, 8.5 dBm':'Reducida, 8,5 dBm','Custom level':'Nivel personalizado','Level':'Nivel',
+'Full power; if the connection keeps failing it tries 8.5 dBm, and remembers the level that works (some ESP32-C3 SuperMini boards drop the link at full power).':'Potencia máxima; si la conexión sigue fallando prueba 8,5 dBm y recuerda el nivel que funciona (algunas placas ESP32-C3 SuperMini pierden la conexión a máxima potencia).',
+'Always the chip\'s maximum (about 20 dBm): the longest range.':'Siempre la máxima del chip (unos 20 dBm): el mayor alcance.',
+'Always 8.5 dBm: for boards that drop the link at full power, or a board near the router.':'Siempre 8,5 dBm: para placas que pierden la conexión a máxima potencia, o una placa cerca del router.',
+'The level you pick, e.g. 2 dBm for a board next to the router. If the connection keeps failing at that level, it tries full power so the board stays reachable, and goes back to your level after a restart.':'El nivel que elijas, p. ej. 2 dBm para una placa junto al router. Si la conexión sigue fallando a ese nivel, prueba la potencia máxima para que la placa siga accesible, y vuelve a tu nivel tras reiniciar.',
+'The chip has one transmit power, so the setup access point uses it too.':'El chip tiene una sola potencia de transmisión, así que el punto de acceso de configuración también la usa.',
+'This firmware was built with a fixed level, so this setting has no effect.':'Este firmware se compiló con un nivel fijo, así que este ajuste no tiene efecto.',
+' (your level kept failing: trying full power)':' (tu nivel seguía fallando: probando la potencia máxima)',' (the link kept failing at full power)':' (la conexión seguía fallando a máxima potencia)',
+'Chip temperature':'Temperatura del chip',
 'Setup access point':'Punto de acceso de configuración','Name (empty = Sinkhole-XXXX)':'Nombre (vacío = Sinkhole-XXXX)','New password (8+ characters, empty = keep)':'Nueva contraseña (8+ caracteres, vacío = mantener)',
 'Turn on':'Encender','When your Wi-Fi is down (recommended)':'Cuando tu Wi-Fi no está disponible (recomendado)','Always':'Siempre',
 'Holding BOOT for 3 s also turns it on for 15 minutes; 10 s resets all settings.':'Mantener BOOT 3 s también lo enciende durante 15 minutos; 10 s restablece todos los ajustes.',
@@ -476,6 +484,20 @@ async function loadLog(){
  $('#lognote').textContent=tr('The last {0} KB of the device log (restarts clear it).',Math.trunc(size/1024));
 }
 const kv=rows=>rows.map(([k,v])=>`<dt>${tr(k)}</dt><dd>${v}</dd>`).join('');
+// The die runs warmer than the room; one decimal, in the page's language.
+const tC=c10=>(c10/10).toLocaleString(LANG=='es'?'es':undefined,{minimumFractionDigits:1,maximumFractionDigits:1})+' °C';
+// What the chosen transmit power does (and the level picker for Custom).
+const TXHELP={auto:'Full power; if the connection keeps failing it tries 8.5 dBm, and remembers the level that works (some ESP32-C3 SuperMini boards drop the link at full power).',
+ full:'Always the chip\'s maximum (about 20 dBm): the longest range.',
+ reduced:'Always 8.5 dBm: for boards that drop the link at full power, or a board near the router.',
+ custom:'The level you pick, e.g. 2 dBm for a board next to the router. If the connection keeps failing at that level, it tries full power so the board stays reachable, and goes back to your level after a restart.'};
+let TXPIN=false;  // built with CONFIG_SINKHOLE_WIFI_MAX_TX_POWER
+function txHelp(){
+ const m=$('#f-radio-tx').value;
+ $('#f-radio-dbm').hidden=m!='custom';
+ $('#txhelp').textContent=TXPIN?tr('This firmware was built with a fixed level, so this setting has no effect.'):tr(TXHELP[m]||'')+' '+tr('The chip has one transmit power, so the setup access point uses it too.');
+}
+$('#f-radio-tx').addEventListener('change',txHelp);
 
 // ---------- rendering
 function renderStatus(s){
@@ -504,7 +526,8 @@ function renderStatus(s){
   ['Upstream',(d.dotOn?'🔒 '+tr('DNS over TLS')+' <span class="mu">('+(d.dotConnected?tr('connected'):tr('idle'))+', '+n(d.dotQueries)+' '+tr('queries')+')</span>':d.upstream+' <span class="mu">('+d.upstreamMode+')</span>')+(d.backup?'<br>'+d.backup+' <span class="mu">'+tr('backup · wins {0} / {1}',n(d.winsPrimary),n(d.winsBackup))+'</span>':'')],
   ['Cache',tr('{0} answers · {1}',n(d.cacheSize),d.cachePsram?'PSRAM':tr('internal RAM'))],
   ['Setup AP',w.apOn?esc(w.apSsid)+' · '+tr('{0} connected',w.apClients):tr('off')],
-  ['Memory',tr('{0} KB free',n(s.memory.internalFree/1024|0))+(s.memory.psram?' · PSRAM '+n(s.memory.psramFree/1048576|0)+' MB':'')]
+  ['Memory',tr('{0} KB free',n(s.memory.internalFree/1024|0))+(s.memory.psram?' · PSRAM '+n(s.memory.psramFree/1048576|0)+' MB':'')],
+  ...(s.chipTempC10!=null?[['Chip temperature',tC(s.chipTempC10)]]:[])
  ]);
  const no=[];
  if(w.state=='not configured')no.push(tr('Not connected to your network yet.')+' <a href="#settings">'+tr('Set up Wi-Fi')+'</a>');
@@ -530,11 +553,11 @@ function renderStatus(s){
  $('#fwautonote').textContent=fw.signedBuild?tr('This firmware is signed: updates are verified before they can run.'):tr('Automatic install needs a signed firmware build; this one is unsigned.');
  $('form[data-f="fw"] [name=auto]').disabled=!fw.signedBuild;
  $('#blbar').style.width=(b.capacity?b.count/b.capacity*100:0)+'%';
- $('#fwinfo').innerHTML=kv([['Version',esc(s.version)],['Uptime',ago(s.uptime)],['Clock',s.time?esc(when(s.time)):tr('not set yet (NTP)')],['Last restart',esc(tr(s.lastRestart||''))],['Internal RAM free',n(s.memory.internalFree/1024|0)+' KB'],['PSRAM free',s.memory.psram?n(s.memory.psramFree/1048576|0)+' MB':tr('none')]]);
+ $('#fwinfo').innerHTML=kv([['Version',esc(s.version)],['Uptime',ago(s.uptime)],['Clock',s.time?esc(when(s.time)):tr('not set yet (NTP)')],['Last restart',esc(tr(s.lastRestart||''))],['Internal RAM free',n(s.memory.internalFree/1024|0)+' KB'],['PSRAM free',s.memory.psram?n(s.memory.psramFree/1048576|0)+' MB':tr('none')],...(s.chipTempC10!=null?[['Chip temperature',tC(s.chipTempC10)]]:[])]);
  // settings status lines
  $('#wst').innerHTML=w.connected?'<span class="ok">'+tr('Connected')+'</span> '+esc(tr('to {0}',w.ssid))+' · '+w.ip+' · '+w.rssi+' dBm':w.state=='not configured'?tr('Not configured'):
   '<span class="wa">'+wst(w)+'</span> · '+tr('{0} attempts',w.attempts)+(w.nextRetry?' · '+tr('next in {0}s',w.nextRetry):'');
- $('#txnow').textContent=tr('· now {0} dBm',w.txDbm10/10);
+ $('#txnow').textContent=tr('· now {0} dBm',w.txDbm10/10)+(w.txFallback?tr(' (your level kept failing: trying full power)'):w.txReduced?tr(' (the link kept failing at full power)'):'');
  $('#ast').innerHTML=tr('Now')+' '+(w.apOn?'<span class="ok">'+tr('on')+'</span> · '+tr('{0} connected',w.apClients):tr('off'))+(w.apForcedFor?' · '+tr('forced for {0}',ago(w.apForcedFor)):'');
  $('#mstate').innerHTML=s.mqtt.configured?(s.mqtt.connected?'<span class="ok">'+tr('Broker connected.')+'</span>':'<span class="wa">'+tr('Broker not connected.')+'</span>'):tr('Set up a broker in')+' <a href="#settings">'+tr('Settings')+'</a>.';
 }
@@ -971,7 +994,7 @@ async function loadSettings(){
  const s=await api('/api/settings');
  $('#ncard').hidden=!s.notifyAvailable;
  if(s.notifyAvailable)loadNotify().catch(()=>{});
- fill('wifi',{ssid:s.staSsid});fill('radio',{tx:s.txPower});fill('ap',{ssid:s.apSsid,always:s.apAlways?'1':'0'});fill('dns',{mode:s.upstreamMode,ip:s.upstreamIp,backup:s.backupIp,dot:s.dot,dotHost:s.dotHost});$('#dotbox').hidden=!s.dotAvailable;ledForm(s);fill('dhcp',{enabled:s.dhcpServer,first:s.dhcpFirst,last:s.dhcpLast,lease:s.dhcpLease});fill('guard',{canary:s.guardCanary,encrypted:s.guardEncrypted,cname:s.cnameCheck,google:s.safeGoogle,bing:s.safeBing,youtube:s.safeYoutube,privacy:String(s.privacy||0),rate:s.rateLimit});
+ fill('wifi',{ssid:s.staSsid});fill('radio',{tx:s.txPower,dbm:String((s.txCustomQdbm||34)/4)});TXPIN=!!s.txPinned;txHelp();fill('ap',{ssid:s.apSsid,always:s.apAlways?'1':'0'});fill('dns',{mode:s.upstreamMode,ip:s.upstreamIp,backup:s.backupIp,dot:s.dot,dotHost:s.dotHost});$('#dotbox').hidden=!s.dotAvailable;ledForm(s);fill('dhcp',{enabled:s.dhcpServer,first:s.dhcpFirst,last:s.dhcpLast,lease:s.dhcpLease});fill('guard',{canary:s.guardCanary,encrypted:s.guardEncrypted,cname:s.cnameCheck,google:s.safeGoogle,bing:s.safeBing,youtube:s.safeYoutube,privacy:String(s.privacy||0),rate:s.rateLimit});
  fill('mqtt',{uri:s.mqttUri,user:s.mqttUser,prefix:s.mqttPrefix,ha:s.haDiscovery});fill('admin',{user:s.adminUser});fill('hostname',{hostname:s.hostname});
  fill('upd',{url:s.blocklistUrl,hours:s.updateHours});listChooser(s);fill('fw',{url:s.fwManifestUrl,auto:s.fwAuto});fill('ip',{mode:s.ipMode,ip:s.ipAddr,mask:s.ipMask,gw:s.ipGw,dns:s.ipDns});$('#mtopic').textContent=(s.mqttPrefix||'sinkhole')+'/wol/<name>/set';
 }

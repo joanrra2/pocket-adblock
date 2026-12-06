@@ -17,6 +17,7 @@
 #include "sinkhole/events.hpp"
 #include "sinkhole/secret.hpp"
 #include "sinkhole/text.hpp"
+#include "sinkhole/tx_power.hpp"
 
 namespace sinkhole {
 
@@ -188,6 +189,7 @@ void Config::applyDefaults(Settings& s)
     s.ledBrightness = 24;
     s.rateLimit = 1000;  // Pi-hole's default: 1000 queries per minute per client
     s.dhcpLeaseMinutes = 720;
+    s.txQdbm = tx::kReducedQdbm;  // the custom level offered first
 }
 
 void Config::applyNotifyDefaults(NotifySettings& n)
@@ -254,6 +256,7 @@ size_t Config::validBytes(uint16_t version)
         case 12: return offsetof(Settings, privacy);
         case 13: return offsetof(Settings, dhcpServer);
         case 14: return offsetof(Settings, adminHash);
+        case 15: return offsetof(Settings, txQdbm);
         case kVersion: return sizeof(Settings);
         default:
             // Newer firmware wrote it (rollback / downgrade): fields are only ever
