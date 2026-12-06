@@ -160,7 +160,7 @@
   "g.a1_handoff_alt": "Pocket AdBlock app: the Set up Pocket Wake dialog with the board's broker and topic prefix",
   "g.shots_lang": "en",
   "g.app1_get": "<b>Get it:</b> Android APK on the <a href=\"https://github.com/joanrra2/pocket-adblock-app/releases/latest\">releases page</a>. iPhone: an unsigned <code>.ipa</code> to sideload with your own Apple ID (see its <a href=\"https://github.com/joanrra2/pocket-adblock-app#install\">README</a>).",
-  "g.app2_p": "One-tap Wake-on-LAN for your PCs from anywhere, through the board's MQTT bridge. It shows whether each computer is on, and follows a wake until the PC answers.",
+  "g.app2_p": "One-tap Wake-on-LAN for your PCs from anywhere, through the board's MQTT bridge. It shows whether each computer is on, and follows a wake until the PC answers. It also opens a PC's remote desktop (RustDesk or another app) and, with an optional agent on the PC, puts it to sleep or shuts it down.",
   "g.a2_setup_h": "The broker, filled in",
   "g.a2_setup_p": "From the Pocket AdBlock app (the step above), or by scanning the QR code on the board's web page under <i>Wake-on-LAN → Phone app</i>: the broker, port, TLS and topic prefix come filled in.",
   "g.a2_setup_alt": "Pocket Wake: broker settings filled in from the board, with the login still empty",
@@ -170,5 +170,14 @@
   "g.a2_home_h": "Wake your computers",
   "g.a2_home_p": "<b>Wake</b> shows the wait (“Waking… 12 s”) and the result (“Online after 23 s”), with <b>Cancel</b>. Watch-only devices, such as a printer, show their state without a Wake button. The <b>Ad blocking</b> card turns blocking on or off and shows the board's figures. On Android, long-press the app icon for the last PCs woken, or use <i>⋮ → Add to home screen</i> on a PC for its own icon.",
   "g.a2_home_alt": "Pocket Wake: the connection, the board's ad blocking and the computers, one of them waking",
+  "g.a2_remote_h": "Open the remote desktop",
+  "g.a2_remote_p": "On a PC, <i>⋮ → Add remote desktop…</i>: for <b>RustDesk</b>, type the ID it shows on that PC; for <b>Other app</b>, its name and its link with <code>{id}</code> where the ID goes, e.g. <code>anydesk:{id}</code>. The card then gets <b>Open in RustDesk</b> (or <b>Open in AnyDesk</b>) next to the ID. The ID stays on the phone; it never goes to the broker.",
+  "g.a2_remote_alt": "Pocket Wake: the Remote desktop dialog with Other app picked, AnyDesk and its link",
+  "g.a2_agent_h": "The PC agent (optional)",
+  "g.a2_agent_p": "A small service on the PC, for Windows or Linux, connects to the same broker with its own login. The card then shows <b>Agent online</b> and whether the remote desktop is running. <i>On demand</i>, it keeps RustDesk off (“off until you open it”): <b>Open in RustDesk</b> asks the agent to start it, and the agent stops it again after 30 min with nobody connected (by default). Its broker password is stored encrypted on the PC. How to install it: the <a href=\"https://github.com/joanrra2/pocket-wake/blob/main/agent/README.md\">agent's guide</a>.",
+  "g.a2_agent_alt": "Pocket Wake: three PCs with the agent: one asleep, one with AnyDesk running, one with RustDesk off until you open it",
+  "g.a2_power_h": "Sleep and shut down",
+  "g.a2_power_p": "With the agent, the PC's <i>⋮</i> menu gets <b>Sleep…</b> and <b>Shut down…</b>, each asking first. The card then says <i>Asleep (agent)</i>, and <b>Wake</b> brings the PC back through the board, as always.",
+  "g.a2_power_alt": "Pocket Wake: a PC's menu with Remote desktop…, Sleep…, Shut down… and Forget…",
   "g.app2_get": "<b>Get it:</b> Android APK on the <a href=\"https://github.com/joanrra2/pocket-wake/releases/latest\">releases page</a>. iPhone, iPad and any browser: the <a href=\"https://joanrra2.github.io/pocket-wake/\">web app</a> (on iPhone, <i>Share → Add to Home Screen</i>). Step by step: its <a href=\"https://github.com/joanrra2/pocket-wake/blob/main/docs/SETUP.md\">setup guide</a>."
 }
