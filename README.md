@@ -203,6 +203,22 @@ by IP address can't be stopped by DNS: set it to "use the system's DNS" / off.
 
 Settings also has **Reconnect now** and **Forget** for the uplink.
 
+**Transmit power** (*Settings → Your Wi-Fi*; the page shows the level the chip applied):
+
+| Choice | What it does |
+|---|---|
+| Auto (default) | Full power; if the connection keeps failing it tries 8.5 dBm and remembers the level that works (some ESP32-C3 SuperMini boards drop the link at full power) |
+| Full | Always the chip's maximum (about 20 dBm) |
+| Reduced | Always 8.5 dBm |
+| Custom level | 2 to 19.5 dBm, e.g. 2 dBm for a board next to the router. If the connection keeps failing there, it tries full power so the board stays reachable, and goes back to your level after a restart |
+
+The chip has one transmit power, so the setup access point uses the same level. A build
+with `CONFIG_SINKHOLE_WIFI_MAX_TX_POWER` set pins the level and ignores this setting.
+
+**Chip temperature:** the Overview's *Network* card and *Updates → Firmware* show the
+chip's own temperature on boards with a sensor (ESP32-C3, C6 and S3; the classic ESP32
+has none). It is the die's temperature, which runs warmer than the room.
+
 By default the blocklist checks for a new version every 6 h; this project rebuilds
 its lists daily (see [How blocklists are updated](#how-blocklists-are-updated)). You can pick another list or URL, or upload your own, under **Updates**.
 

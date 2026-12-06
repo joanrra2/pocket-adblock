@@ -20,6 +20,7 @@
 #include "psa/crypto.h"
 #include "sdkconfig.h"
 #include "sinkhole/backup_reader.hpp"
+#include "sinkhole/chip_temp.hpp"
 #include "sinkhole/events.hpp"
 #include "sinkhole/json_writer.hpp"
 #include "sinkhole/log_buffer.hpp"
@@ -27,6 +28,7 @@
 #include "sinkhole/perf.hpp"
 #include "sinkhole/secret.hpp"
 #include "sinkhole/text.hpp"
+#include "sinkhole/tx_power.hpp"
 
 extern const uint8_t index_html_gz_start[] asm("_binary_index_html_gz_start");
 extern const uint8_t index_html_gz_end[] asm("_binary_index_html_gz_end");
@@ -403,6 +405,7 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
     }
     j.num("freeHeap", static_cast<int64_t>(esp_get_free_heap_size()));
     j.num("minFreeHeap", static_cast<int64_t>(esp_get_minimum_free_heap_size()));
+    if (float c = 0; chip_temp::read(&c)) j.num("chipTempC10", static_cast<int64_t>(c * 10 + (c < 0 ? -0.5f : 0.5f)));
     j.boolean("defaultPassword", d_.cfg.usingDefaultAdminPassword());
     j.boolean("firmwarePendingVerify", FirmwareUpdater::pendingVerify());
 
@@ -428,6 +431,7 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
         .boolean("captive", d_.dns.captive())
         .num("txDbm10", static_cast<int64_t>(d_.wifi.txPowerDbm() * 10))
         .boolean("txReduced", d_.wifi.txReduced())
+        .boolean("txFallback", d_.wifi.txFallback())
         .boolean("ip6Global", ip6Global)
         .beginArray("ip6");
     for (size_t i = 0; i < n6; i++) j.str(nullptr, ip6[i]);
@@ -1086,7 +1090,9 @@ esp_err_t WebServer::getSettings(httpd_req_t* req)
         .str("mqttUser", s.mqttUser)
         .str("mqttPrefix", s.mqttPrefix)
         .boolean("haDiscovery", s.haDiscovery)
-        .str("txPower", s.txPower == TxFull ? "full" : s.txPower == TxReduced ? "reduced" : "auto")
+        .str("txPower", tx::name(s.txPower))
+        .num("txCustomQdbm", s.txQdbm)
+        .boolean("txPinned", CONFIG_SINKHOLE_WIFI_MAX_TX_POWER > 0)
         .str("fwManifestUrl", s.fwManifestUrl)
         .boolean("fwAuto", s.fwAuto)
         .str("ipMode", s.staticIp ? "static" : "dhcp")
@@ -1274,10 +1280,18 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
         return sendOk(req);
     }
     if (strcmp(section, "radio") == 0) {
+        // tx = auto | full | reduced | custom; dbm = the custom level (2-21, e.g. 8.5)
         field(form, "tx", a, 16);
-        const uint8_t mode = strcmp(a, "full") == 0 ? TxFull : strcmp(a, "reduced") == 0 ? TxReduced : TxAuto;
-        if (d_.cfg.modify([mode](Settings& s) { s.txPower = mode; }) != ESP_OK) return sendNotSaved(req);
-        d_.wifi.applyTxPower();
+        field(form, "dbm", b, 16);
+        uint8_t mode = tx::Auto;
+        int8_t q = d_.cfg.read([](const Settings& s) { return s.txQdbm; });
+        if (!tx::parse(a, b, &mode, &q))
+            return sendError(req, "400 Bad Request", "transmit power: auto, full, reduced or custom with a level of 2-21 dBm");
+        if (d_.cfg.modify([mode, q](Settings& s) {
+            s.txPower = mode;
+            s.txQdbm = q;
+        }) != ESP_OK) return sendNotSaved(req);
+        d_.wifi.txSettingChanged();
         return sendOk(req);
     }
     if (strcmp(section, "dhcp") == 0) {
