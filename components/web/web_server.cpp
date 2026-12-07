@@ -1770,13 +1770,16 @@ esp_err_t WebServer::getRestarts(httpd_req_t* req)
     JsonWriter j(req);
     j.beginObject().num("time", BootLog::now()).beginArray("items");
     for (size_t i = 0; i < n; i++) {
+        char detail[160];
         j.beginObject()
             .num("at", recs[i].bootUnix)
             .num("ranFor", recs[i].ranFor)
             .str("why", BootLog::why(recs[i]))
             .boolean("unexpected", BootLog::unexpected(recs[i]))
-            .str("version", recs[i].version)
-            .endObject();
+            .str("version", recs[i].version);
+        // What the crash was: reason, task and code addresses (see boot_log.hpp).
+        if (BootLog::crashDetail(recs[i], detail, sizeof(detail))) j.str("detail", detail);
+        j.endObject();
     }
     j.endArray().endObject();
     return j.finish();
