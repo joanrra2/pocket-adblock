@@ -244,7 +244,7 @@ void MqttBridge::objectId(const char* name, char* out, size_t cap)
 {
     size_t n = 0;
     for (; *name && n + 1 < cap; name++) {
-        const unsigned char c = static_cast<unsigned char>(*name);
+        const auto c = static_cast<unsigned char>(*name);
         out[n++] = isalnum(c) ? static_cast<char>(tolower(c)) : '_';
     }
     out[n] = '\0';
@@ -253,7 +253,7 @@ void MqttBridge::objectId(const char* name, char* out, size_t cap)
 void MqttBridge::deviceJson(char* out, size_t cap)
 {
     snprintf(out, cap,
-             "\"avty_t\":\"%s\",\"dev\":{\"ids\":[\"%s\"],\"name\":\"Pocket AdBlock\",\"mf\":\"Pocket AdBlock\","
+             R"("avty_t":"%s","dev":{"ids":["%s"],"name":"Pocket AdBlock","mf":"Pocket AdBlock",)"
              "\"mdl\":\"%s\",\"sw\":\"%s\",\"cu\":\"http://%s.local/\"}",  // NOSONAR the device UI is plain HTTP on the LAN (TLS would cost ~40 KB RAM)
              statusTopic_, nodeId_, hooks_.model, hooks_.version, hostname_);
 }
@@ -268,8 +268,8 @@ bool MqttBridge::announce()
     if (hooks_.setBlocking) {
         snprintf(pub_.topic.data(), pub_.topic.size(), "%s/switch/%s/blocking/config", kHaPrefix, nodeId_);
         snprintf(pub_.buf.data(), pub_.buf.size(),
-                 "{\"name\":\"Blocking\",\"uniq_id\":\"%s_blocking\",\"stat_t\":\"%s/blocking\","
-                 "\"cmd_t\":\"%s/blocking/set\",\"icon\":\"mdi:shield-check\",%s}",
+                 R"({"name":"Blocking","uniq_id":"%s_blocking","stat_t":"%s/blocking",)"
+                 R"("cmd_t":"%s/blocking/set","icon":"mdi:shield-check",%s})",
                  nodeId_, prefix_, prefix_, pub_.dev.data());
         if (!paced(pub_.topic.data(), pub_.buf.data())) return false;
     }
@@ -292,17 +292,17 @@ bool MqttBridge::announce()
         for (const Sensor& s : kSensors) {
             snprintf(pub_.topic.data(), pub_.topic.size(), "%s/sensor/%s/%s/config", kHaPrefix, nodeId_, s.id);
             snprintf(pub_.buf.data(), pub_.buf.size(),
-                     "{\"name\":\"%s\",\"uniq_id\":\"%s_%s\",\"stat_t\":\"%s/stats\","
-                     "\"val_tpl\":\"{{ value_json.%s }}\",\"unit_of_meas\":\"%s\",\"stat_cla\":\"%s\","
-                     "\"icon\":\"%s\",%s}",
+                     R"({"name":"%s","uniq_id":"%s_%s","stat_t":"%s/stats",)"
+                     R"("val_tpl":"{{ value_json.%s }}","unit_of_meas":"%s","stat_cla":"%s",)"
+                     R"("icon":"%s",%s})",
                      s.name, nodeId_, s.id, prefix_, s.id, s.unit, s.stateClass, s.icon, pub_.dev.data());
             if (!paced(pub_.topic.data(), pub_.buf.data())) return false;
         }
         // Text sensor: why the device last restarted (crash, watchdog, update...).
         snprintf(pub_.topic.data(), pub_.topic.size(), "%s/sensor/%s/restart/config", kHaPrefix, nodeId_);
         snprintf(pub_.buf.data(), pub_.buf.size(),
-                 "{\"name\":\"Last restart\",\"uniq_id\":\"%s_restart\",\"stat_t\":\"%s/stats\","
-                 "\"val_tpl\":\"{{ value_json.restart }}\",\"ent_cat\":\"diagnostic\",\"icon\":\"mdi:restart\",%s}",
+                 R"({"name":"Last restart","uniq_id":"%s_restart","stat_t":"%s/stats",)"
+                 R"("val_tpl":"{{ value_json.restart }}","ent_cat":"diagnostic","icon":"mdi:restart",%s})",
                  nodeId_, prefix_, pub_.dev.data());
         if (!paced(pub_.topic.data(), pub_.buf.data())) return false;
     }
@@ -337,16 +337,16 @@ bool MqttBridge::announce()
             pub_.buf[0] = '\0';  // nothing to wake: no button
         } else {
             snprintf(pub_.buf.data(), pub_.buf.size(),
-                     "{\"name\":\"Wake %s\",\"uniq_id\":\"%s_wol_%s\",\"cmd_t\":\"%s/wol/%s/set\","
-                     "\"pl_prs\":\"wake\",\"icon\":\"mdi:power\",%s}",
+                     R"({"name":"Wake %s","uniq_id":"%s_wol_%s","cmd_t":"%s/wol/%s/set",)"
+                     R"("pl_prs":"wake","icon":"mdi:power",%s})",
                      h.name, nodeId_, oid, prefix_, h.name, pub_.dev.data());
         }
         if (!paced(pub_.topic.data(), pub_.buf.data())) return false;
         snprintf(pub_.topic.data(), pub_.topic.size(), "%s/binary_sensor/%s/wol_%s/config", kHaPrefix, nodeId_, oid);
         if (h.ip) {
             snprintf(pub_.buf.data(), pub_.buf.size(),
-                     "{\"name\":\"%s online\",\"uniq_id\":\"%s_wol_%s_online\",\"stat_t\":\"%s/wol/%s/state\","
-                     "\"pl_on\":\"online\",\"pl_off\":\"offline\",\"dev_cla\":\"connectivity\",%s}",
+                     R"({"name":"%s online","uniq_id":"%s_wol_%s_online","stat_t":"%s/wol/%s/state",)"
+                     R"("pl_on":"online","pl_off":"offline","dev_cla":"connectivity",%s})",
                      h.name, nodeId_, oid, prefix_, h.name, pub_.dev.data());
         } else {
             pub_.buf[0] = '\0';

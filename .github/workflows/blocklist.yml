@@ -38,7 +38,7 @@ jobs:
           HZ=https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard
           # Sources are downloaded once, so both formats hold exactly the same domains.
           mkdir -p src
-          get() { curl -sSfL --retry 3 -o "src/$1" "$2"; }
+          get() { local file=$1 url=$2; curl -sSfL --retry 3 -o "src/$file" "$url"; }
           get sb.txt "$SB"
           get light.txt "$HZ/light-onlydomains.txt"
           get pro.txt "$HZ/pro-onlydomains.txt"
@@ -68,12 +68,13 @@ jobs:
           rm -f /tmp/bl.pem
       - name: Sanity checks (size fits the smallest board each list is offered to)
         run: |
-          domains() { grep 'hash entries' "$1" | grep -oE '[0-9,]+' | head -1 | tr -d ,; }
+          domains() { local log=$1; grep 'hash entries' "$log" | grep -oE '[0-9,]+' | head -1 | tr -d ,; }
           # file  log  max bytes (slot of the smallest layout it is for)  min domains (catches a shrunk list)
           check() {
-            size=$(stat -c%s "$1"); n=$(domains "$2")
-            echo "$1: $size bytes, $n domains (max $3 bytes, min $4 domains)"
-            [ "$size" -le "$3" ] && [ "$n" -ge "$4" ]
+            local file=$1 log=$2 max=$3 min=$4 size n
+            size=$(stat -c%s "$file"); n=$(domains "$log")
+            echo "$file: $size bytes, $n domains (max $max bytes, min $min domains)"
+            [ "$size" -le "$max" ] && [ "$n" -ge "$min" ]
           }
           # One format of a list; the v2 file must stay v2 (byte 4 of the header).
           one() {
@@ -117,7 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n() { grep 'hash entries' "$1" | grep -oE '[0-9,]+' | head -1; }
+          n() { local log=$1; grep 'hash entries' "$log" | grep -oE '[0-9,]+' | head -1; }
           files="blocklist.bin blocklist-light.bin blocklist-aggressive.bin"
           files="$files blocklist-v4.bin blocklist-light-v4.bin blocklist-aggressive-v4.bin"
           ext=""

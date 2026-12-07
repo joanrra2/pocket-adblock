@@ -44,7 +44,9 @@ enum Stage : uint8_t {
 constexpr int kBuckets = 80;  // quarter-octave buckets up to 2^20 cycles
 
 struct StageStats {
-    uint32_t n, min, max;
+    uint32_t n;
+    uint32_t min;
+    uint32_t max;
     uint64_t sum;
     uint32_t hist[kBuckets];
 };
@@ -76,7 +78,8 @@ public:
 
 private:
     uint32_t acc_[kStages]{};
-    uint32_t t0_, last_;
+    uint32_t t0_;
+    uint32_t last_;
     int core_;
     Stage total_;
     bool done_ = false;

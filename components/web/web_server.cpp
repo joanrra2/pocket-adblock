@@ -42,7 +42,7 @@ constexpr const char* kCsrfHeader = "X-Requested-With";
 constexpr const char* kCsrfValue = "sinkhole";
 constexpr size_t kFormMax = 768;
 
-void noFree(void*) {}
+void noFree(void*) {}  // the response buffer is static: nothing to free
 
 constexpr size_t kIpText = 46;
 
@@ -83,9 +83,7 @@ bool localHostName(char* host, size_t cap)
     in_addr a{};
     if (inet_aton(host, &a) || !memchr(host, '.', n)) return true;
     static constexpr const char* kLocal[] = {".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain"};
-    for (const char* suffix : kLocal)
-        if (endsWith(host, n, suffix)) return true;
-    return false;
+    return std::ranges::any_of(kLocal, [host, n](const char* suffix) { return endsWith(host, n, suffix); });
 }
 
 const char* upstreamModeName(UpstreamMode m)
@@ -95,6 +93,23 @@ const char* upstreamModeName(UpstreamMode m)
         case UpstreamMode::Custom: return "custom";
         default: return "builtin";
     }
+}
+
+const char* ledKindName(uint8_t kind)
+{
+    switch (kind) {
+        case 2: return "rgb";
+        case 1: return "plain";
+        default: return "off";
+    }
+}
+
+// Settings::safeSearch bits 2 (moderate) and 3 (strict).
+const char* youtubeName(uint8_t safeSearch)
+{
+    if (safeSearch & 8) return "strict";
+    if (safeSearch & 4) return "moderate";
+    return "off";
 }
 }  // namespace
 
@@ -143,7 +158,7 @@ esp_err_t WebServer::start()
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = sizeof(kRoutes) / sizeof(kRoutes[0]) + 2;
+    cfg.max_uri_handlers = std::size(kRoutes) + 2;
     cfg.max_open_sockets = 5;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 15;  // slow uploads over a weak link
@@ -158,7 +173,7 @@ esp_err_t WebServer::start()
         u.uri = r.uri;
         u.method = r.method;
         u.handler = &WebServer::dispatch;
-        u.user_ctx = const_cast<Route*>(&r);
+        u.user_ctx = const_cast<Route*>(&r);  // NOSONAR httpd's user_ctx is void*; dispatch() only reads the Route
         httpd_register_uri_handler(server_, &u);
     }
     httpd_register_err_handler(server_, HTTPD_404_NOT_FOUND, &WebServer::notFound);
@@ -175,7 +190,9 @@ esp_err_t WebServer::notFound(httpd_req_t* req, httpd_err_code_t err)
     if (self->d_.dns.captive()) {
         char loc[32] = "http://";  // NOSONAR captive portal: OSes probe and follow plain HTTP only
         formatIp4(self->d_.wifi.apIp(), loc + 7);
-        strcat(loc, "/");
+        const size_t end = strlen(loc);  // at most 7 + 15
+        loc[end] = '/';
+        loc[end + 1] = '\0';
         httpd_resp_set_status(req, "302 Found");
         httpd_resp_set_hdr(req, "Location", loc);
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -212,7 +229,7 @@ void WebServer::forgetLogins()
 esp_err_t WebServer::challenge(httpd_req_t* req)
 {
     httpd_resp_set_status(req, "401 Unauthorized");
-    httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"sinkhole\", charset=\"UTF-8\"");
+    httpd_resp_set_hdr(req, "WWW-Authenticate", R"(Basic realm="sinkhole", charset="UTF-8")");
     return httpd_resp_sendstr(req, "authentication required");
 }
 
@@ -225,7 +242,7 @@ bool WebServer::credentialsOk(const char* header)
     bool ok = false;
     if (n > 0) {
         cred[static_cast<size_t>(n)] = '\0';
-        if (char* colon = static_cast<char*>(memchr(cred.data(), ':', static_cast<size_t>(n)))) {
+        if (auto* colon = static_cast<char*>(memchr(cred.data(), ':', static_cast<size_t>(n)))) {
             *colon = '\0';
             ok = d_.cfg.checkAdmin(cred.data(), colon + 1);
         }
@@ -592,7 +609,8 @@ esp_err_t WebServer::getClients(httpd_req_t* req)
 // GET /api/queries?limit=100&ip=192.168.1.20&blocked=1&q=ads
 esp_err_t WebServer::getQueries(httpd_req_t* req)
 {
-    char qs[160] = "", v[64];
+    char qs[160] = "";
+    char v[64];
     httpd_req_get_url_query_str(req, qs, sizeof(qs));
     size_t limit = 100;
     QueryFilter f;
@@ -612,7 +630,8 @@ esp_err_t WebServer::getQueries(httpd_req_t* req)
     char addr[46];
     const uint32_t now = uptimeSeconds();
     snapshotNames();
-    size_t cursor = 0, sent = 0;
+    size_t cursor = 0;
+    size_t sent = 0;
     JsonWriter j(req);
     j.beginObject().num("capacity", static_cast<int64_t>(d_.log.capacity())).beginArray("items");
     while (sent < limit) {
@@ -729,8 +748,10 @@ esp_err_t WebServer::getPerf(httpd_req_t* req)
 
 esp_err_t WebServer::getHistory(httpd_req_t* req)
 {
-    static uint32_t allowed[History::kSlots], blocked[History::kSlots];  // httpd task only
-    uint32_t curA = 0, curB = 0;
+    static uint32_t allowed[History::kSlots];  // httpd task only (both)
+    static uint32_t blocked[History::kSlots];
+    uint32_t curA = 0;
+    uint32_t curB = 0;
     const size_t n = d_.history.copy(allowed, blocked, d_.counters.allowed, d_.counters.blocked, curA, curB);
     JsonWriter j(req);
     j.beginObject().num("slotSeconds", History::kSlotSeconds);
@@ -811,7 +832,8 @@ size_t backupItemSize(const char* key)
 
 esp_err_t WebServer::getBackup(httpd_req_t* req)
 {
-    char q[32] = "", secrets[4] = "";
+    char q[32] = "";
+    char secrets[4] = "";
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK)
         httpd_query_key_value(q, "secrets", secrets, sizeof(secrets));
     const bool withSecrets = secrets[0] == '1';
@@ -977,7 +999,11 @@ esp_err_t WebServer::getRecords(httpd_req_t* req)
 // action=add|remove, kind=address|forward, name, ip (add only)
 esp_err_t WebServer::postRecords(httpd_req_t* req)
 {
-    char form[kFormMax], action[16] = "", kind[16] = "", name[64] = "", ipText[20] = "";
+    char form[kFormMax];
+    char action[16] = "";
+    char kind[16] = "";
+    char name[64] = "";
+    char ipText[20] = "";
     if (readForm(req, form, sizeof(form)) < 0) return sendError(req, "400 Bad Request", "bad body");
     field(form, "action", action, sizeof(action));
     field(form, "kind", kind, sizeof(kind));
@@ -1004,7 +1030,10 @@ esp_err_t WebServer::postRecords(httpd_req_t* req)
 
 esp_err_t WebServer::postLists(httpd_req_t* req)
 {
-    char form[kFormMax], action[16], list[16], domain[128];
+    char form[kFormMax];
+    char action[16];
+    char list[16];
+    char domain[128];
     if (readForm(req, form, sizeof(form)) < 0) return sendError(req, "400 Bad Request", "bad body");
     if (!field(form, "action", action, sizeof(action)) || !field(form, "list", list, sizeof(list)) ||
         !field(form, "domain", domain, sizeof(domain)))
@@ -1024,13 +1053,15 @@ esp_err_t WebServer::postLists(httpd_req_t* req)
 
 esp_err_t WebServer::postBlocking(httpd_req_t* req)
 {
-    char form[kFormMax], mode[16], minutes[16] = "0";
+    char form[kFormMax];
+    char mode[16];
+    char minutes[16] = "0";
     if (readForm(req, form, sizeof(form)) < 0 || !field(form, "mode", mode, sizeof(mode)))
         return sendError(req, "400 Bad Request", "mode is required");
     field(form, "minutes", minutes, sizeof(minutes));
 
     if (strcmp(mode, "pause") == 0) {
-        uint32_t m = static_cast<uint32_t>(strtoul(minutes, nullptr, 10));
+        auto m = static_cast<uint32_t>(strtoul(minutes, nullptr, 10));
         if (m == 0 || m > 24 * 60) return sendError(req, "400 Bad Request", "minutes: 1..1440");
         d_.filter.pauseFor(m * 60);
     } else {
@@ -1043,7 +1074,9 @@ esp_err_t WebServer::postBlocking(httpd_req_t* req)
 
 esp_err_t WebServer::postBan(httpd_req_t* req)
 {
-    char form[kFormMax], ipStr[20], banned[4] = "1";
+    char form[kFormMax];
+    char ipStr[20];
+    char banned[4] = "1";
     uint32_t ip = 0;
     if (readForm(req, form, sizeof(form)) < 0 || !field(form, "ip", ipStr, sizeof(ipStr)) ||
         !parseIp4(ipStr, ip))
@@ -1077,7 +1110,7 @@ esp_err_t WebServer::getSettings(httpd_req_t* req)
         .boolean("dotAvailable", DotProxy::available())
         .boolean("notifyAvailable", d_.notifier != nullptr)
         .str("chip", CONFIG_IDF_TARGET)
-        .str("ledKind", s.ledKind == 2 ? "rgb" : s.ledKind == 1 ? "plain" : "off")
+        .str("ledKind", ledKindName(s.ledKind))
         .num("ledPin", s.ledPin)
         .boolean("ledLow", s.ledActiveLow)
         .num("ledBrightness", s.ledBrightness)
@@ -1090,7 +1123,7 @@ esp_err_t WebServer::getSettings(httpd_req_t* req)
         .num("rateLimit", s.rateLimit)
         .boolean("safeGoogle", s.safeSearch & 1)
         .boolean("safeBing", s.safeSearch & 2)
-        .str("safeYoutube", (s.safeSearch & 8) ? "strict" : (s.safeSearch & 4) ? "moderate" : "off")
+        .str("safeYoutube", youtubeName(s.safeSearch))
         .str("blocklistUrl", s.blocklistUrl)
         .num("updateHours", s.updateHours)
         .str("mqttUri", s.mqttUri)
@@ -1119,11 +1152,15 @@ esp_err_t WebServer::getSettings(httpd_req_t* req)
 
 esp_err_t WebServer::postSettings(httpd_req_t* req)
 {
-    char form[kFormMax], section[16];
+    char form[kFormMax];
+    char section[16];
     if (readForm(req, form, sizeof(form)) < 0 || !field(form, "section", section, sizeof(section)))
         return sendError(req, "400 Bad Request", "section is required");
 
-    char a[260] = "", b[80] = "", c[80] = "", e[64] = "";
+    char a[260] = "";
+    char b[80] = "";
+    char c[80] = "";
+    char e[64] = "";
 
     if (strcmp(section, "wifi") == 0) {
         if (!field(form, "ssid", a, 33) || !a[0]) return sendError(req, "400 Bad Request", "ssid is required");
@@ -1157,15 +1194,19 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
     if (strcmp(section, "dns") == 0) {
         field(form, "mode", a, 16);
         field(form, "ip", b, 20);
-        UpstreamMode mode = strcmp(a, "router") == 0   ? UpstreamMode::Router
-                            : strcmp(a, "custom") == 0 ? UpstreamMode::Custom
-                                                       : UpstreamMode::Builtin;
-        uint32_t ip = 0, backup = 0;
+        auto mode = UpstreamMode::Builtin;
+        if (strcmp(a, "router") == 0)
+            mode = UpstreamMode::Router;
+        else if (strcmp(a, "custom") == 0)
+            mode = UpstreamMode::Custom;
+        uint32_t ip = 0;
+        uint32_t backup = 0;
         if (mode == UpstreamMode::Custom && !parseIp4(b, ip))
             return sendError(req, "400 Bad Request", "custom mode needs a valid IPv4 address");
         if (field(form, "backup", c, 20) && c[0] && !parseIp4(c, backup))
             return sendError(req, "400 Bad Request", "invalid backup address");
-        char dot[4] = "", dotHost[64] = "";
+        char dot[4] = "";
+        char dotHost[64] = "";
         field(form, "dot", dot, sizeof(dot));
         field(form, "dotHost", dotHost, sizeof(dotHost));
         const bool dotOn = dot[0] == '1' && DotProxy::available();
@@ -1187,18 +1228,24 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
     }
     if (strcmp(section, "led") == 0) {
         // kind=off|plain|rgb, pin, low=1 (active low), brightness 1..255, test=1
-        char kind[8] = "", pin[8] = "", low[4] = "", bright[8] = "", test[4] = "";
+        char kind[8] = "";
+        char pin[8] = "";
+        char low[4] = "";
+        char bright[8] = "";
+        char test[4] = "";
         field(form, "kind", kind, sizeof(kind));
         field(form, "pin", pin, sizeof(pin));
         field(form, "low", low, sizeof(low));
         field(form, "brightness", bright, sizeof(bright));
         field(form, "test", test, sizeof(test));
-        const auto k = strcmp(kind, "rgb") == 0     ? StatusLed::Kind::Rgb
-                       : strcmp(kind, "plain") == 0 ? StatusLed::Kind::Plain
-                                                    : StatusLed::Kind::Off;
+        auto k = StatusLed::Kind::Off;
+        if (strcmp(kind, "rgb") == 0)
+            k = StatusLed::Kind::Rgb;
+        else if (strcmp(kind, "plain") == 0)
+            k = StatusLed::Kind::Plain;
         const int gpio = pin[0] ? atoi(pin) : -1;
         const unsigned long br = strtoul(bright, nullptr, 10);
-        const uint8_t level = static_cast<uint8_t>(br < 1 ? 24 : br > 255 ? 255 : br);
+        const auto level = static_cast<uint8_t>(br ? std::min(br, 255UL) : 24);  // 0 / empty: the default
         if (d_.led.configure(k, gpio, low[0] == '1', level) != ESP_OK)
             return sendError(req, "400 Bad Request", "this pin can't drive an LED (used by flash/PSRAM or not an output)");
         if (d_.cfg.modify([&](Settings& s) {
@@ -1214,7 +1261,7 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
         field(form, "canary", a, 4);
         field(form, "encrypted", b, 4);
         field(form, "cname", c, 4);
-        const uint8_t flags = static_cast<uint8_t>((a[0] == '1' ? 1 : 0) | (b[0] == '1' ? 2 : 0));
+        const auto flags = static_cast<uint8_t>((a[0] == '1' ? 1 : 0) | (b[0] == '1' ? 2 : 0));
         const bool cname = c[0] == '1';
         if (d_.cfg.modify([&](Settings& s) {
             s.bypassGuard = flags;
@@ -1223,18 +1270,21 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
         d_.dns.setGuard(flags);
         d_.dns.setCnameCheck(cname);
         // SafeSearch: google=1, bing=1, youtube=off|moderate|strict
-        char g[4] = "", bi[4] = "", yt[16] = "";
+        char g[4] = "";
+        char bi[4] = "";
+        char yt[16] = "";
         field(form, "google", g, sizeof(g));
         field(form, "bing", bi, sizeof(bi));
         field(form, "youtube", yt, sizeof(yt));
-        const uint8_t ss = static_cast<uint8_t>((g[0] == '1' ? 1 : 0) | (bi[0] == '1' ? 2 : 0) |
+        const auto ss = static_cast<uint8_t>((g[0] == '1' ? 1 : 0) | (bi[0] == '1' ? 2 : 0) |
                                                 (strcmp(yt, "moderate") == 0 ? 4 : 0) | (strcmp(yt, "strict") == 0 ? 8 : 0));
-        char pv[4] = "", rate[8] = "";
+        char pv[4] = "";
+        char rate[8] = "";
         field(form, "privacy", pv, sizeof(pv));
         const bool hasRate = field(form, "rate", rate, sizeof(rate));
         const unsigned long rl = strtoul(rate, nullptr, 10);
-        const uint16_t perMin = static_cast<uint16_t>(rl > 60000 ? 60000 : rl);
-        const uint8_t privacy = static_cast<uint8_t>(pv[0] == '2' ? 2 : pv[0] == '1' ? 1 : 0);
+        const auto perMin = static_cast<uint16_t>(std::min(rl, 60000UL));
+        const uint8_t privacy = pv[0] == '1' || pv[0] == '2' ? static_cast<uint8_t>(pv[0] - '0') : 0;
         if (d_.cfg.modify([&](Settings& s) {
             s.safeSearch = ss;
             s.privacy = privacy;
@@ -1318,10 +1368,11 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
         field(form, "last", c, 20);
         field(form, "lease", e, 8);
         const bool on = a[0] == '1';
-        uint32_t first = 0, last = 0;
+        uint32_t first = 0;
+        uint32_t last = 0;
         const unsigned long lease = strtoul(e, nullptr, 10);
         const auto net = d_.cfg.read([](const Settings& s) {
-            struct { bool st; uint32_t ip, mask, gw; } r{s.staticIp, s.ipAddr, s.ipMask, s.ipGw};
+            struct { bool st; uint32_t ip; uint32_t mask; uint32_t gw; } r{s.staticIp, s.ipAddr, s.ipMask, s.ipGw};
             return r;
         });
         if (on) {
@@ -1334,7 +1385,7 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
             s.dhcpServer = on;
             if (first) s.dhcpFirst = first;
             if (last) s.dhcpLast = last;
-            if (lease) s.dhcpLeaseMinutes = static_cast<uint16_t>(lease < 5 ? 5 : lease > 10080 ? 10080 : lease);
+            if (lease) s.dhcpLeaseMinutes = static_cast<uint16_t>(std::clamp(lease, 5UL, 10080UL));
         }) != ESP_OK) return sendNotSaved(req);
         if (d_.applyUpstream) d_.applyUpstream(d_.appCtx);  // applies the DHCP server too
         return sendOk(req);
@@ -1346,12 +1397,18 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
             d_.wifi.reconfigureStation();
             return sendOk(req, "switched to DHCP; the address may change");
         }
-        char ipS[20] = "", maskS[20] = "", gwS[20] = "", dnsS[20] = "";
+        char ipS[20] = "";
+        char maskS[20] = "";
+        char gwS[20] = "";
+        char dnsS[20] = "";
         field(form, "ip", ipS, sizeof(ipS));
         field(form, "mask", maskS, sizeof(maskS));
         field(form, "gw", gwS, sizeof(gwS));
         field(form, "dns", dnsS, sizeof(dnsS));
-        uint32_t ip = 0, mask = 0, gw = 0, dns = 0;
+        uint32_t ip = 0;
+        uint32_t mask = 0;
+        uint32_t gw = 0;
+        uint32_t dns = 0;
         if (!parseIp4(ipS, ip) || !parseIp4(gwS, gw)) return sendError(req, "400 Bad Request", "valid IP address and gateway are required");
         in_addr m{};
         if (inet_aton(maskS, &m) == 0) return sendError(req, "400 Bad Request", "invalid netmask");
@@ -1383,7 +1440,8 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
 
 esp_err_t WebServer::postWifi(httpd_req_t* req)
 {
-    char form[kFormMax], action[16];
+    char form[kFormMax];
+    char action[16];
     if (readForm(req, form, sizeof(form)) < 0 || !field(form, "action", action, sizeof(action)))
         return sendError(req, "400 Bad Request", "action is required");
     if (strcmp(action, "reconnect") == 0) {

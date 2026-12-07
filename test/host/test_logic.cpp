@@ -43,8 +43,8 @@ static void testHashTable()
     // Same values as tools/build_blocklist.py's fnv() for these strings.
     CHECK(h("") == (0xcbf29ce484222325ULL & kHashMask));
 
-    std::vector<uint64_t> v = {h("doubleclick.net"), h("ads.example.com"), h("tracker.io")};
-    std::sort(v.begin(), v.end());
+    std::vector v = {h("doubleclick.net"), h("ads.example.com"), h("tracker.io")};
+    std::ranges::sort(v);
     std::vector<uint8_t> blob;
     for (uint64_t x : v)
         for (int k = 0; k < kHashBytes; k++) blob.push_back(static_cast<uint8_t>(x >> (8 * k)));
@@ -57,7 +57,7 @@ static void testHashTable()
 
     std::vector<std::string> seen;
     const char* d = "a.b.ads.example.com";
-    forEachSuffix(d, std::strlen(d), [&](const char* s, size_t n) {
+    forEachSuffix(d, std::strlen(d), [&seen](const char* s, size_t n) {
         seen.emplace_back(s, n);
         return false;
     });
@@ -111,9 +111,9 @@ static void testCompactFormat()
         x ^= x << 13; x ^= x >> 7; x ^= x << 17;
         v.push_back(x & kHashMask);
     }
-    std::sort(v.begin(), v.end());
-    v.erase(std::unique(v.begin(), v.end()), v.end());
-    const uint32_t n = static_cast<uint32_t>(v.size());
+    std::ranges::sort(v);
+    v.erase(std::ranges::unique(v).begin(), v.end());
+    const auto n = static_cast<uint32_t>(v.size());
 
     std::vector<uint8_t> v1;
     for (uint64_t h : v)
@@ -122,15 +122,18 @@ static void testCompactFormat()
     CHECK(v2.size() == payloadSize(kBlocklistV2, n));
     CHECK(v2.size() < v1.size());
 
-    HashTable a(v1.data(), n, kBlocklistV1), b(v2.data(), n, kBlocklistV2);
+    HashTable a(v1.data(), n, kBlocklistV1);
+    HashTable b(v2.data(), n, kBlocklistV2);
     CHECK(a.isValid());
     CHECK(b.isValid());
-    int mismatches = 0, misses = 0;
-    for (size_t i = 0; i < v.size(); i += 7) misses += !b.contains(v[i]);
+    int mismatches = 0;
+    int misses = 0;
+    for (size_t i = 0; i < v.size(); i += 7)
+        if (!b.contains(v[i])) misses++;
     for (int i = 0; i < 200000; i++) {
         x ^= x << 13; x ^= x >> 7; x ^= x << 17;
         const uint64_t probe = x & kHashMask;
-        mismatches += a.contains(probe) != b.contains(probe);
+        if (a.contains(probe) != b.contains(probe)) mismatches++;
     }
     CHECK(misses == 0);
     CHECK(mismatches == 0);
@@ -142,7 +145,8 @@ static void testCompactFormat()
     // Suffix order: swap the first two (whole, 3-byte) suffixes of a bucket
     // holding at least two; they are distinct and sorted, so this must fail.
     bad = v2;
-    size_t first = 0, bucket = 0;
+    size_t first = 0;
+    size_t bucket = 0;
     while (bucket < kV2Buckets && v2[kV2CoarseBytes + bucket] < 2) first += v2[kV2CoarseBytes + bucket++];
     CHECK(bucket < kV2Buckets);
     uint8_t* s0 = bad.data() + kV2IndexBytes + first * 3;
@@ -158,16 +162,19 @@ static void testCompactFormat()
     BloomBits bloom;
     bloom.attach(bits.data(), bits.size(), 7);
     size_t seen = 0;
-    b.forEach([&](uint64_t h) { bloom.add(h); seen++; });
+    b.forEach([&bloom, &seen](uint64_t h) { bloom.add(h); seen++; });
     CHECK(seen == n);
-    int falseNeg = 0, falsePos = 0, probes = 0;
-    for (uint64_t h : v) falseNeg += !bloom.mayContain(h);
+    int falseNeg = 0;
+    int falsePos = 0;
+    int probes = 0;
+    for (uint64_t h : v)
+        if (!bloom.mayContain(h)) falseNeg++;
     for (int i = 0; i < 200000; i++) {
         x ^= x << 13; x ^= x >> 7; x ^= x << 17;
         const uint64_t probe = x & kHashMask;
-        if (std::binary_search(v.begin(), v.end(), probe)) continue;
+        if (std::ranges::binary_search(v, probe)) continue;
         probes++;
-        falsePos += bloom.mayContain(probe);
+        if (bloom.mayContain(probe)) falsePos++;
     }
     CHECK(falseNeg == 0);
     CHECK(falsePos * 100 < probes * 2);  // < 2%
@@ -186,7 +193,8 @@ static uint64_t fuseMix(uint64_t h)
 
 static uint32_t mulHi32(uint64_t h, uint32_t m)  // (h * m) >> 64, portable
 {
-    const uint64_t lo = (h & 0xFFFFFFFFu) * m, hi = (h >> 32) * m;
+    const uint64_t lo = (h & 0xFFFFFFFFu) * m;
+    const uint64_t hi = (h >> 32) * m;
     return static_cast<uint32_t>((hi + (lo >> 32)) >> 32);
 }
 
@@ -200,16 +208,17 @@ static void fuseSlots(uint64_t h, uint32_t segLen, uint32_t scl, uint32_t out[3]
 
 static std::vector<uint8_t> buildV4(const std::vector<uint64_t>& keys, uint64_t seed)
 {
-    const uint32_t n = static_cast<uint32_t>(keys.size());
+    const auto n = static_cast<uint32_t>(keys.size());
     const uint8_t f = v4FingerprintBits(n);
     const double dn = n < 2 ? 2.0 : n;
     const uint32_t segLen =
         std::min(1u << 18, 1u << static_cast<int>(std::floor(std::log(dn) / std::log(3.33) + 2.25)));
     const double factor = std::max(1.125, 0.875 + 0.25 * std::log(1e6) / std::log(dn));
-    const uint64_t cap = static_cast<uint64_t>(std::llround(n * factor));
+    const auto cap = static_cast<uint64_t>(std::llround(n * factor));
     const uint64_t segs = (cap + segLen - 1) / segLen;
     const uint32_t segCount = segs <= 2 ? 1 : static_cast<uint32_t>(segs - 2);
-    const uint32_t scl = segCount * segLen, len = (segCount + 2) * segLen;
+    const uint32_t scl = segCount * segLen;
+    const uint32_t len = (segCount + 2) * segLen;
 
     std::vector<uint32_t> count(len);
     std::vector<uint64_t> xorh(len);
@@ -278,8 +287,8 @@ static void testFuseFormat()
         while (v.size() < n) {
             v.push_back(next());
             if (v.size() == n) {
-                std::sort(v.begin(), v.end());
-                v.erase(std::unique(v.begin(), v.end()), v.end());
+                std::ranges::sort(v);
+                v.erase(std::ranges::unique(v).begin(), v.end());
             }
         }
         std::vector<uint8_t> p;
@@ -361,7 +370,8 @@ static void testFuseFormat()
 // A list made by tools/build_blocklist.py (any format) against its source domains.
 static void testBuiltList(const char* listPath, const char* domainsPath)
 {
-    std::ifstream lf(listPath, std::ios::binary), df(domainsPath);
+    std::ifstream lf(listPath, std::ios::binary);
+    std::ifstream df(domainsPath);
     CHECK(lf.good() && df.good());
     const std::vector<uint8_t> file((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
     CHECK(file.size() > sizeof(BlocklistHeader));
@@ -375,7 +385,8 @@ static void testBuiltList(const char* listPath, const char* domainsPath)
     HashTable t(file.data() + sizeof(hd), hd.count, hd.version, bytes);
     CHECK(t.isValid());
     std::string line;
-    size_t domains = 0, missed = 0;
+    size_t domains = 0;
+    size_t missed = 0;
     while (std::getline(df, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         if (line.empty() || line[0] == '#') continue;
@@ -467,7 +478,8 @@ static void testDnsPacket()
     CHECK(!dns::parseQuery(junk, sizeof(junk), qq));
 
     // Case-insensitive question key (0x20 randomisation must still match).
-    auto a1 = makeQuery("example.com", 1, false), a2 = makeQuery("ExAmPlE.CoM", 1, false);
+    auto a1 = makeQuery("example.com", 1, false);
+    auto a2 = makeQuery("ExAmPlE.CoM", 1, false);
     CHECK(dns::questionKey(a1.data(), a1.size()) == dns::questionKey(a2.data(), a2.size()));
 }
 
@@ -518,7 +530,7 @@ static void testCnameTargets()
     rr(dns::kTypeA, {1, 2, 3, 4});
 
     std::vector<std::string> seen;
-    bool hit = dns::anyCnameTarget(p.data(), p.size(), qend, [&](const char* n, size_t l) {
+    bool hit = dns::anyCnameTarget(p.data(), p.size(), qend, [&seen](const char* n, size_t l) {
         seen.emplace_back(n, l);
         return std::string(n, l) == "shop.eulerian.net";
     });

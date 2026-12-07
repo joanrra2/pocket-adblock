@@ -5,7 +5,9 @@
 //
 // Compatible with esp32-c3-adblock's blocklist.bin (raw, headerless, same hash).
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -90,7 +92,7 @@ inline uint8_t v4FingerprintBits(uint32_t n)
     int log2n = 0;
     while (log2n < 31 && (n >> (log2n + 1))) log2n++;
     const int f = 40 - log2n;
-    return static_cast<uint8_t>(f < 8 ? 8 : f > 24 ? 24 : f);
+    return static_cast<uint8_t>(std::clamp(f, 8, 24));
 }
 
 // Payload size of a v4 list of n domains. Mirrors payload_v4() in
@@ -98,10 +100,10 @@ inline uint8_t v4FingerprintBits(uint32_t n)
 inline size_t v4PayloadBytes(uint32_t n)
 {
     const double dn = n < 2 ? 2.0 : static_cast<double>(n);
-    const int segExp = static_cast<int>(std::floor(std::log(dn) / std::log(3.33) + 2.25));
-    const uint64_t segLen = segExp >= 18 ? (1u << 18) : (1u << (segExp < 0 ? 0 : segExp));
+    const auto segExp = static_cast<int>(std::floor(std::log(dn) / std::log(3.33) + 2.25));
+    const uint64_t segLen = 1u << std::clamp(segExp, 0, 18);
     const double factor = std::fmax(1.125, 0.875 + 0.25 * std::log(1e6) / std::log(dn));
-    const uint64_t capacity = static_cast<uint64_t>(std::llround(n * factor));
+    const auto capacity = static_cast<uint64_t>(std::llround(n * factor));
     const uint64_t segs = (capacity + segLen - 1) / segLen;  // segments incl. the 2 extra
     const uint64_t segCount = segs <= 2 ? 1 : segs - 2;
     const uint64_t arrayLen = (segCount + 2) * segLen;
@@ -114,7 +116,8 @@ inline uint32_t v4Capacity(size_t bytes)
 {
     uint32_t best = 0;
     for (int k = 0; k < 26; k++) {
-        uint32_t lo = 1u << k, hi = (2u << k) - 1;
+        uint32_t lo = 1u << k;
+        uint32_t hi = (2u << k) - 1;
         if (v4PayloadBytes(lo) > bytes) continue;
         while (lo < hi) {  // largest n in the range that fits
             const uint32_t mid = lo + (hi - lo + 1) / 2;
@@ -213,7 +216,8 @@ public:
 private:
     bool containsV1(uint64_t h) const
     {
-        uint32_t lo = 0, hi = count_;
+        uint32_t lo = 0;
+        uint32_t hi = count_;
         while (lo < hi) {
             uint32_t mid = lo + (hi - lo) / 2;
             uint64_t v = loadHash(data_ + static_cast<size_t>(mid) * kHashBytes);
@@ -241,7 +245,7 @@ private:
 
     bool containsV2(uint64_t h) const
     {
-        const uint32_t bucket = static_cast<uint32_t>(h >> 24);   // top 16 of 40 bits
+        const auto bucket = static_cast<uint32_t>(h >> 24);   // top 16 of 40 bits
         const uint32_t suffix = static_cast<uint32_t>(h) & 0xFFFFFF;
         const uint8_t* cnt = counts();
         uint32_t start = rd32le(data_ + (bucket >> 8) * 4);
@@ -300,10 +304,12 @@ private:
     bool containsV4(uint64_t key) const
     {
         const uint64_t h = mix(key + rd64le(data_));
-        const uint32_t segLen = rd32le(data_ + 8), segCountLen = rd32le(data_ + 12);
+        const uint32_t segLen = rd32le(data_ + 8);
+        const uint32_t segCountLen = rd32le(data_ + 12);
         // high 32 bits of h * segCountLen, with 32-bit multiplies only
-        const uint64_t lo = (h & 0xFFFFFFFFu) * segCountLen, hi = (h >> 32) * segCountLen;
-        const uint32_t h0 = static_cast<uint32_t>((hi + (lo >> 32)) >> 32);
+        const uint64_t lo = (h & 0xFFFFFFFFu) * segCountLen;
+        const uint64_t hi = (h >> 32) * segCountLen;
+        const auto h0 = static_cast<uint32_t>((hi + (lo >> 32)) >> 32);
         const uint32_t mask = segLen - 1;
         const uint32_t h1 = (h0 + segLen) ^ (static_cast<uint32_t>(h >> 18) & mask);
         const uint32_t h2 = (h0 + 2 * segLen) ^ (static_cast<uint32_t>(h) & mask);
@@ -314,9 +320,11 @@ private:
     bool validV4() const  // structure only: the content is covered by the SHA-256
     {
         if (bytes_ < kV4HeadBytes) return false;
-        const uint32_t segLen = rd32le(data_ + 8), segCountLen = rd32le(data_ + 12), len = rd32le(data_ + 16);
+        const uint32_t segLen = rd32le(data_ + 8);
+        const uint32_t segCountLen = rd32le(data_ + 12);
+        const uint32_t len = rd32le(data_ + 16);
         const uint8_t f = data_[20];
-        if (f < 8 || f > 24 || segLen < 4 || segLen > (1u << 18) || (segLen & (segLen - 1))) return false;
+        if (f < 8 || f > 24 || segLen < 4 || segLen > (1u << 18) || !std::has_single_bit(segLen)) return false;
         // 64-bit: these come from the file, and a 32-bit sum or product could
         // wrap into a size that matches while the lookups index far past it.
         if (segCountLen == 0 || segCountLen % segLen ||
@@ -345,7 +353,8 @@ public:
     void clear() { memset(bits_, 0, bytes_); }
     void add(uint64_t h)
     {
-        uint32_t a, b;
+        uint32_t a;
+        uint32_t b;
         seeds(h, a, b);
         for (uint8_t i = 0; i < k_; i++, a += b) {
             const uint32_t bit = slot(a);
@@ -354,7 +363,8 @@ public:
     }
     bool mayContain(uint64_t h) const
     {
-        uint32_t a, b;
+        uint32_t a;
+        uint32_t b;
         seeds(h, a, b);
         for (uint8_t i = 0; i < k_; i++, a += b) {
             const uint32_t bit = slot(a);
@@ -391,7 +401,7 @@ inline bool forEachSuffix(const char* domain, size_t len, F&& fn)
     const char* end = domain + len;
     while (p < end) {
         if (fn(p, static_cast<size_t>(end - p))) return true;
-        const char* dot = static_cast<const char*>(memchr(p, '.', static_cast<size_t>(end - p)));
+        const auto* dot = static_cast<const char*>(memchr(p, '.', static_cast<size_t>(end - p)));
         if (!dot) break;
         const char* next = dot + 1;
         if (!memchr(next, '.', static_cast<size_t>(end - next))) break;

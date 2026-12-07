@@ -49,7 +49,10 @@ struct Settings {
 
     // ---- v3 (append-only from here on: older blobs are migrated in place) ----
     bool staticIp;  // false = DHCP
-    uint32_t ipAddr, ipMask, ipGw, ipDns;  // network byte order
+    uint32_t ipAddr;  // network byte order (all four)
+    uint32_t ipMask;
+    uint32_t ipGw;
+    uint32_t ipDns;
 
     // ---- v4 ----
     uint8_t txPower;  // tx::Mode (sinkhole/tx_power.hpp)
@@ -89,7 +92,8 @@ struct Settings {
 
     // ---- v14 ----
     bool dhcpServer;                // hand out addresses on the home network (needs static IP)
-    uint32_t dhcpFirst, dhcpLast;   // pool, network order
+    uint32_t dhcpFirst;  // pool, network order
+    uint32_t dhcpLast;
     uint16_t dhcpLeaseMinutes;
 
     // ---- v15 ----

@@ -144,7 +144,8 @@ BootLog::Record fromV1(const RecordV1& o)
     r.reason = o.reason;
     r.cause = o.cause;
     memcpy(r.version, o.version, sizeof(o.version));
-    r.freeKB = r.lowKB = BootLog::kMemUnknown;
+    r.freeKB = BootLog::kMemUnknown;
+    r.lowKB = BootLog::kMemUnknown;
     return r;
 }
 
@@ -225,7 +226,8 @@ void BootLog::begin(const char* version)
     r.reason = static_cast<uint8_t>(reason);
     r.cause = rtcValid && reason == ESP_RST_SW ? sRtc.cause : 0;
     copyStr(r.version, version);
-    r.freeKB = r.lowKB = kMemUnknown;
+    r.freeKB = kMemUnknown;
+    r.lowKB = kMemUnknown;
     if (crashed && unexpected(r)) {
         r.pc = sCrash.pc;
         r.caller = sCrash.caller;
@@ -300,13 +302,14 @@ size_t BootLog::list(Record* out, size_t cap)
 const char* BootLog::why(const Record& r)
 {
     if (r.reason == ESP_RST_SW) {
+        using enum Cause;
         switch (static_cast<Cause>(r.cause)) {
-            case Cause::FirmwareUpload: return "firmware uploaded";
-            case Cause::FirmwareInstall: return "firmware update";
-            case Cause::Restore: return "settings restored";
-            case Cause::WebRestart: return "restarted from the web UI";
-            case Cause::FactoryReset: return "factory reset";
-            case Cause::Remote: return "remote restart";
+            case FirmwareUpload: return "firmware uploaded";
+            case FirmwareInstall: return "firmware update";
+            case Restore: return "settings restored";
+            case WebRestart: return "restarted from the web UI";
+            case FactoryReset: return "factory reset";
+            case Remote: return "remote restart";
             default: return "software restart";
         }
     }

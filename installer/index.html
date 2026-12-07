@@ -107,7 +107,7 @@ a{color:var(--ac)}
 </div>
 <script>
 // Boards with a Pro build (they usually carry PSRAM); manifests/<board>[-pro].json
-const PRO=['esp32s3','esp32s3-16mb','esp32s3-octal-flash','esp32'];
+const PRO=new Set(['esp32s3','esp32s3-16mb','esp32s3-octal-flash','esp32']);
 const sel=document.getElementById('board'),btn=document.getElementById('install');
 const lite=document.getElementById('ed-lite'),pro=document.getElementById('ed-pro'),na=document.getElementById('pro-na'),ver=document.getElementById('ver');
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){return null}};
@@ -115,7 +115,7 @@ const saved=store('board');
 if(saved&&[...sel.options].some(o=>o.value==saved))sel.value=saved;
 if(store('edition')=='pro')pro.checked=true;
 function apply(){
- const ok=PRO.includes(sel.value);
+ const ok=PRO.has(sel.value);
  pro.disabled=!ok;
  if(!ok&&pro.checked)lite.checked=true;
  na.textContent=ok?'':na.dataset.text;

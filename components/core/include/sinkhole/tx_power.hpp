@@ -4,6 +4,7 @@
 // esp_wifi_set_max_tx_power() takes 8 (2 dBm) to 84 (21 dBm) and rounds down to
 // the steps the chip has (WifiManager::txPowerDbm() reads back what it applied).
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -18,7 +19,7 @@ constexpr int8_t kReducedQdbm = 34;  // 8.5 dBm
 constexpr int8_t kMinQdbm = 8;       // 2 dBm
 constexpr int8_t kMaxQdbm = 84;      // 21 dBm
 
-constexpr int8_t clampQdbm(int v) { return static_cast<int8_t>(v < kMinQdbm ? kMinQdbm : v > kMaxQdbm ? kMaxQdbm : v); }
+constexpr int8_t clampQdbm(int v) { return static_cast<int8_t>(std::clamp<int>(v, kMinQdbm, kMaxQdbm)); }
 
 // The level to apply. `alt`: the link kept failing at the chosen level, so the
 // other one is being tried (Auto: reduced; Custom: full power, see WifiManager).
@@ -37,7 +38,12 @@ constexpr bool fallsBack(uint8_t mode) { return mode == Auto || mode == Custom; 
 
 constexpr const char* name(uint8_t mode)
 {
-    return mode == Full ? "full" : mode == Reduced ? "reduced" : mode == Custom ? "custom" : "auto";
+    switch (mode) {
+        case Full: return "full";
+        case Reduced: return "reduced";
+        case Custom: return "custom";
+        default: return "auto";
+    }
 }
 
 // The settings form: tx = auto | full | reduced | custom, dbm = the custom level

@@ -40,7 +40,7 @@ bool read(float* celsius)
 #else
 
 namespace sinkhole::chip_temp {
-void start() {}
+void start() {}  // no temperature sensor on this chip: nothing to start
 bool read(float*) { return false; }
 }  // namespace sinkhole::chip_temp
 

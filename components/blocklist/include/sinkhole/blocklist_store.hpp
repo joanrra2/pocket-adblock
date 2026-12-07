@@ -104,7 +104,8 @@ private:
     size_t payloadBytes_ = 0;
     uint8_t headBuf_[sizeof(BlocklistHeader)]{};
     size_t headLen_ = 0;
-    enum class Mode { Detect, WithHeader, Raw } mode_ = Mode::Detect;
+    enum class Mode { Detect, WithHeader, Raw };
+    Mode mode_ = Mode::Detect;
     psa_hash_operation_t sha_ = PSA_HASH_OPERATION_INIT;
     size_t expectedPayload_ = 0;  // known once an SHBL header arrived
     uint8_t sig_[kSignatureBytes]{};

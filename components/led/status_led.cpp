@@ -144,23 +144,24 @@ void StatusLed::tick()
         return;
     }
     const State s = provider_ ? provider_(ctx_) : State::Ok;
+    using enum State;
     switch (s) {
-        case State::Setup:  // 1 Hz
+        case Setup:  // 1 Hz
             show((t / 10) % 2 == 0, 255, 170, 0);
             break;
-        case State::Offline:  // 1 s on / 3 s off
+        case Offline:  // 1 s on / 3 s off
             show(t % 80 < 20, 0, 200, 200);
             break;
-        case State::Updating:  // 2.5 Hz
+        case Updating:  // 2.5 Hz
             show((t / 4) % 2 == 0, 0, 0, 255);
             break;
-        case State::Failure:  // 5 Hz
+        case Failure:  // 5 Hz
             show((t / 2) % 2 == 0, 255, 0, 0);
             break;
-        case State::Paused:  // short blink every 3 s
+        case Paused:  // short blink every 3 s
             show(t % 60 < 3, 255, 100, 0);
             break;
-        case State::Ok:  // plain: off; RGB: dim green (a quarter of the set brightness)
+        case Ok:  // plain: off; RGB: dim green (a quarter of the set brightness)
             if (kind_ == Kind::Rgb)
                 show(true, 0, 64, 0);
             else
