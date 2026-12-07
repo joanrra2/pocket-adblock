@@ -46,7 +46,10 @@ public:
         uint32_t addr;    // memory address it touched (mtval / excvaddr)
         char task[16];    // task that was running
         char what[64];    // "Load access fault", "assert failed: ...", "Stack protection fault"
+        uint16_t freeKB;  // internal RAM free at the crash (kMemUnknown: not captured)
+        uint16_t lowKB;   // the least free since that boot started
     };
+    static constexpr uint16_t kMemUnknown = 0xffff;
     static constexpr size_t kRecords = 10;
 
     // At boot, after NVS is up: stores this boot's record.
@@ -68,7 +71,8 @@ public:
     static const char* why(const Record& r);
     static bool unexpected(const Record& r);  // crash, watchdog, brownout
     // What a crash was: "Load access fault · task dns · pc 0x42012abc ra 0x42011fe0
-    // addr 0x00000000" (ra: where it was called from; addr: the memory it touched).
+    // addr 0x00000000 · RAM free 12 KB, lowest 0 KB" (ra: where it was called
+    // from; addr: the memory it touched; lowest 0 KB: memory had run out).
     // Returns 0 and leaves "" when nothing was captured.
     static size_t crashDetail(const Record& r, char* out, size_t cap);
 };

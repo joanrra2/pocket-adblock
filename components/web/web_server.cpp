@@ -26,6 +26,7 @@
 #include "sinkhole/log_buffer.hpp"
 #include "sinkhole/memory.hpp"
 #include "sinkhole/perf.hpp"
+#include "sinkhole/power.hpp"
 #include "sinkhole/secret.hpp"
 #include "sinkhole/text.hpp"
 #include "sinkhole/tx_power.hpp"
@@ -406,6 +407,8 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
     j.num("freeHeap", static_cast<int64_t>(esp_get_free_heap_size()));
     j.num("minFreeHeap", static_cast<int64_t>(esp_get_minimum_free_heap_size()));
     if (float c = 0; chip_temp::read(&c)) j.num("chipTempC10", static_cast<int64_t>(c * 10 + (c < 0 ? -0.5f : 0.5f)));
+    // Not the CPU clock: read while this request runs, it is always the top one.
+    j.boolean("radioNap", power::radioNapping());
     j.boolean("defaultPassword", d_.cfg.usingDefaultAdminPassword());
     j.boolean("firmwarePendingVerify", FirmwareUpdater::pendingVerify());
 
@@ -469,6 +472,9 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
         .boolean("psram", psramAvailable())
         .num("psramFree", static_cast<int64_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)))
         .num("internalFree", static_cast<int64_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)))
+        // The least internal RAM free since boot: near 0 means it ran out at
+        // some point (the web UI then says what uses it, see lowRamNotice).
+        .num("internalMin", static_cast<int64_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)))
         .endObject();
 
     // Least stack each task has had free since boot (bytes): shows how close a
@@ -537,6 +543,7 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
 
     j.beginObject("mqtt")
         .boolean("configured", s.mqttUri[0] != '\0')
+        .boolean("tls", strncmp(s.mqttUri, "mqtts://", 8) == 0)
         .boolean("connected", d_.mqtt.connected())
         .endObject();
 
@@ -1093,6 +1100,7 @@ esp_err_t WebServer::getSettings(httpd_req_t* req)
         .str("txPower", tx::name(s.txPower))
         .num("txCustomQdbm", s.txQdbm)
         .boolean("txPinned", CONFIG_SINKHOLE_WIFI_MAX_TX_POWER > 0)
+        .str("powerSave", power::name(s.powerSave))
         .str("fwManifestUrl", s.fwManifestUrl)
         .boolean("fwAuto", s.fwAuto)
         .str("ipMode", s.staticIp ? "static" : "dhcp")
@@ -1292,6 +1300,15 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
             s.txQdbm = q;
         }) != ESP_OK) return sendNotSaved(req);
         d_.wifi.txSettingChanged();
+        return sendOk(req);
+    }
+    if (strcmp(section, "power") == 0) {
+        // mode = balanced | full | saver (see power.hpp)
+        field(form, "mode", a, 16);
+        uint8_t mode = power::Balanced;
+        if (!power::parse(a, &mode)) return sendError(req, "400 Bad Request", "power saving: balanced, full or saver");
+        if (d_.cfg.modify([mode](Settings& s) { s.powerSave = mode; }) != ESP_OK) return sendNotSaved(req);
+        d_.wifi.powerSettingChanged();
         return sendOk(req);
     }
     if (strcmp(section, "dhcp") == 0) {
@@ -1770,7 +1787,7 @@ esp_err_t WebServer::getRestarts(httpd_req_t* req)
     JsonWriter j(req);
     j.beginObject().num("time", BootLog::now()).beginArray("items");
     for (size_t i = 0; i < n; i++) {
-        char detail[160];
+        char detail[200];
         j.beginObject()
             .num("at", recs[i].bootUnix)
             .num("ranFor", recs[i].ranFor)

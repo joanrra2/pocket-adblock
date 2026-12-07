@@ -12,6 +12,7 @@
 #include "sinkhole/dns_packet.hpp"
 #include "sinkhole/dot_proxy.hpp"
 #include "sinkhole/perf.hpp"
+#include "sinkhole/power.hpp"
 
 namespace sinkhole {
 
@@ -113,12 +114,14 @@ void DnsServer::run()
         timeval tv{0, 100 * 1000};  // also drives expiry
         int n = select(maxFd + 1, &rd, nullptr, nullptr, &tv);
         if (n > 0) {
+            power::busy();  // full CPU clock while queries come in
             // Replies first: they free pending slots.
             if (FD_ISSET(upstreamSock_, &rd)) drainUpstream();
             if (FD_ISSET(serverSock_, &rd)) drainClients(serverSock_);
             if (server6Sock_ >= 0 && FD_ISSET(server6Sock_, &rd)) drainClients(server6Sock_);
         }
         expirePending();
+        power::tick();  // back to the low clock after a quiet second
         if (flushCache_.exchange(false)) cache_.clear();
         refreshSafeTargets();
     }

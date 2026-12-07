@@ -77,7 +77,17 @@ esp_err_t MqttBridge::start()
         task_ = task;
     else
         ESP_LOGE(TAG, "no memory for the publisher task: no discovery or stats");
-    return esp_mqtt_client_start(client);
+    return ESP_OK;  // connects in uplinkUp
+}
+
+void MqttBridge::uplinkUp()
+{
+    auto client = static_cast<esp_mqtt_client_handle_t>(client_.load());
+    if (!client || started_.exchange(true)) return;
+    if (const esp_err_t err = esp_mqtt_client_start(client); err != ESP_OK) {
+        ESP_LOGE(TAG, "can't start the MQTT client: %s", esp_err_to_name(err));
+        started_ = false;
+    }
 }
 
 void MqttBridge::onEvent(void* arg, const char* base, int32_t id, void* data)
@@ -199,7 +209,7 @@ bool MqttBridge::publishWatchOnly()
 
 bool MqttBridge::enqueue(const char* topic, const char* payload, bool retain)
 {
-    const int id = esp_mqtt_client_enqueue(static_cast<esp_mqtt_client_handle_t>(client_), topic, payload,
+    const int id = esp_mqtt_client_enqueue(static_cast<esp_mqtt_client_handle_t>(client_.load()), topic, payload,
                                            static_cast<int>(strlen(payload)), 1, retain ? 1 : 0, true);
     if (id == -2) ESP_LOGW(TAG, "queue full, not sent: %s", topic);
     return id >= 0;
@@ -209,7 +219,7 @@ bool MqttBridge::enqueue(const char* topic, const char* payload, bool retain)
 // broker went away or stopped acking: the caller retries the whole batch later.
 bool MqttBridge::paced(const char* topic, const char* payload)
 {
-    auto client = static_cast<esp_mqtt_client_handle_t>(client_);
+    auto client = static_cast<esp_mqtt_client_handle_t>(client_.load());
     for (int i = 0; i < kPaceWaits; i++) {
         if (!connected_) return false;
         if (esp_mqtt_client_get_outbox_size(client) <= kPaceBytes) return enqueue(topic, payload, true);
@@ -382,7 +392,7 @@ void MqttBridge::tick()
 
 void MqttBridge::handleEvent(int32_t id, void* data)
 {
-    auto client = static_cast<esp_mqtt_client_handle_t>(client_);
+    auto client = static_cast<esp_mqtt_client_handle_t>(client_.load());
     auto* ev = static_cast<esp_mqtt_event_handle_t>(data);
 
     if (id == MQTT_EVENT_CONNECTED) {

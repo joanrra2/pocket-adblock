@@ -103,6 +103,9 @@ struct Settings {
 
     // ---- v16 ----
     int8_t txQdbm;  // tx::Custom level in 0.25 dBm (8 = 2 dBm .. 84 = 21 dBm)
+
+    // ---- v17 ----
+    uint8_t powerSave;  // power::Mode (sinkhole/power.hpp); 0 = Balanced
 };
 
 // Notifications (CONFIG_SINKHOLE_NOTIFY builds). Their own NVS blob ("notify"),
@@ -124,7 +127,7 @@ class Config {
 public:
     // Bump when fields are appended to Settings, and add the previous version's
     // byte length to Config::validBytes() so stored settings migrate.
-    static constexpr uint16_t kVersion = 16;
+    static constexpr uint16_t kVersion = 17;
 
     esp_err_t load();  // defaults if missing / older version
     Settings get();    // copy, thread-safe (~1 KB: avoid on small stacks)

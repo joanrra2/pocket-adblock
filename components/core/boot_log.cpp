@@ -6,6 +6,7 @@
 #include <sys/time.h>
 
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "esp_private/panic_internal.h"
@@ -27,8 +28,9 @@ namespace sinkhole {
 
 namespace {
 constexpr const char* TAG = "boot";
-constexpr const char* kKey = "boots2";
-constexpr const char* kOldKey = "boots";  // up to 0.7.0: records without the crash details
+constexpr const char* kKey = "boots3";
+constexpr const char* kKeyV2 = "boots2";  // 0.7.1: crash details without free RAM
+constexpr const char* kKeyV1 = "boots";   // up to 0.7.0: no crash details
 constexpr uint32_t kMagic = 0x5b007109;
 constexpr uint32_t kCrashMagic = 0xc4a5f00d;
 // Anything earlier is a clock that was never set.
@@ -52,17 +54,34 @@ struct CrashState {
     uint32_t addr;
     char task[16];
     char what[64];
+    uint32_t freeBytes;  // internal RAM free at the crash; kUnknown if not read
+    uint32_t lowBytes;   // the least it had since boot
 };
 RTC_NOINIT_ATTR CrashState sCrash;
+constexpr uint32_t kUnknown = 0xffffffff;
 
-// The record layout up to 0.7.0, to carry the restart history over.
-struct RecordV1 {
+// Older record layouts, to carry the restart history over.
+struct RecordV1 {  // up to 0.7.0
     uint32_t bootUnix;
     uint32_t ranFor;
     uint8_t reason;
     uint8_t cause;
     char version[18];
 };
+struct RecordV2 {  // 0.7.1
+    RecordV1 base;
+    uint32_t pc;
+    uint32_t caller;
+    uint32_t addr;
+    char task[16];
+    char what[64];
+};
+
+uint16_t toKB(uint32_t bytes)
+{
+    if (bytes == kUnknown) return BootLog::kMemUnknown;
+    return static_cast<uint16_t>(bytes / 1024 < 0xfffe ? bytes / 1024 : 0xfffe);
+}
 
 std::array<BootLog::Record, BootLog::kRecords> sRecords{};  // newest first
 size_t sCount = 0;
@@ -108,24 +127,53 @@ IRAM_ATTR void captureCrash(const panic_info_t* info)
     // An abort (assert, stack overflow, abort()) gets its details only inside
     // the real handler; until then its reason is the breakpoint it used.
     copyRaw(sCrash.what, sizeof(sCrash.what), g_panic_abort ? g_panic_abort_details : info->reason);
+    sCrash.freeBytes = kUnknown;
+    sCrash.lowBytes = kUnknown;
     sCrash.magic = kCrashMagic;
+    // Last, after the magic: a heap too damaged to read still leaves the rest.
+    // Both are plain counters kept by each heap, read without its lock.
+    sCrash.lowBytes = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    sCrash.freeBytes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+}
+
+BootLog::Record fromV1(const RecordV1& o)
+{
+    BootLog::Record r{};
+    r.bootUnix = o.bootUnix;
+    r.ranFor = o.ranFor;
+    r.reason = o.reason;
+    r.cause = o.cause;
+    memcpy(r.version, o.version, sizeof(o.version));
+    r.freeKB = r.lowKB = BootLog::kMemUnknown;
+    return r;
+}
+
+BootLog::Record fromV2(const RecordV2& o)
+{
+    BootLog::Record r = fromV1(o.base);
+    r.pc = o.pc;
+    r.caller = o.caller;
+    r.addr = o.addr;
+    memcpy(r.task, o.task, sizeof(o.task));
+    memcpy(r.what, o.what, sizeof(o.what));
+    return r;
+}
+
+template <typename Old>
+bool loadOld(const char* key, BootLog::Record (*convert)(const Old&))
+{
+    std::array<Old, BootLog::kRecords> old{};
+    size_t len = 0;
+    if (!nvs::blobSize(key) || nvs::loadBlob(key, old.data(), sizeof(old), &len) != ESP_OK) return false;
+    sCount = len / sizeof(Old);
+    for (size_t i = 0; i < sCount; i++) sRecords[i] = convert(old[i]);
+    return true;
 }
 
 // Restart history kept by older firmware (on the first boot of this one).
 void loadOldRecords()
 {
-    std::array<RecordV1, BootLog::kRecords> old{};
-    size_t len = 0;
-    if (nvs::loadBlob(kOldKey, old.data(), sizeof(old), &len) != ESP_OK) return;
-    sCount = len / sizeof(RecordV1);
-    for (size_t i = 0; i < sCount; i++) {
-        sRecords[i] = BootLog::Record{};
-        sRecords[i].bootUnix = old[i].bootUnix;
-        sRecords[i].ranFor = old[i].ranFor;
-        sRecords[i].reason = old[i].reason;
-        sRecords[i].cause = old[i].cause;
-        memcpy(sRecords[i].version, old[i].version, sizeof(old[i].version));
-    }
+    if (!loadOld<RecordV2>(kKeyV2, &fromV2)) loadOld<RecordV1>(kKeyV1, &fromV1);
 }
 
 // Uptime into RTC memory every minute, so a reset the panic handler never sees
@@ -177,23 +225,27 @@ void BootLog::begin(const char* version)
     r.reason = static_cast<uint8_t>(reason);
     r.cause = rtcValid && reason == ESP_RST_SW ? sRtc.cause : 0;
     copyStr(r.version, version);
+    r.freeKB = r.lowKB = kMemUnknown;
     if (crashed && unexpected(r)) {
         r.pc = sCrash.pc;
         r.caller = sCrash.caller;
         r.addr = sCrash.addr;
         copyStr(r.task, sCrash.task);
         copyStr(r.what, sCrash.what);
+        r.freeKB = toKB(sCrash.freeBytes);
+        r.lowKB = toKB(sCrash.lowBytes);
     }
     if (sCount == kRecords) sCount--;
     memmove(&sRecords[1], &sRecords[0], sCount * sizeof(Record));
     sRecords[0] = r;
     sCount++;
-    if (nvs::saveBlob(kKey, sRecords.data(), sCount * sizeof(Record)) == ESP_OK && nvs::blobSize(kOldKey))
-        nvs::eraseKey(kOldKey);
+    if (nvs::saveBlob(kKey, sRecords.data(), sCount * sizeof(Record)) == ESP_OK)
+        for (const char* old : {kKeyV2, kKeyV1})
+            if (nvs::blobSize(old)) nvs::eraseKey(old);
 
     sRtc = RtcState{kMagic, 0, 0, 0};
     ESP_LOGI(TAG, "restart reason: %s", why(r));
-    char detail[160];
+    char detail[200];
     if (crashDetail(r, detail, sizeof(detail))) ESP_LOGW(TAG, "crash: %s", detail);
     startTicker();
 }
@@ -294,10 +346,11 @@ size_t BootLog::crashDetail(const Record& r, char* out, size_t cap)
     copyStr(what, r.what);
     for (char* p = what; *p; p++)
         if (*p == '\r' || *p == '\n') *p = ' ';  // abort details can end in a line break
-    const int n = snprintf(out, cap, "%s%s%s \u00b7 pc 0x%08lx ra 0x%08lx addr 0x%08lx", what[0] ? what : "crash",
-                           r.task[0] ? " \u00b7 task " : "", r.task,
-                           static_cast<unsigned long>(r.pc), static_cast<unsigned long>(r.caller),
-                           static_cast<unsigned long>(r.addr));
+    int n = snprintf(out, cap, "%s%s%s \u00b7 pc 0x%08lx ra 0x%08lx addr 0x%08lx", what[0] ? what : "crash",
+                     r.task[0] ? " \u00b7 task " : "", r.task, static_cast<unsigned long>(r.pc),
+                     static_cast<unsigned long>(r.caller), static_cast<unsigned long>(r.addr));
+    if (n > 0 && static_cast<size_t>(n) < cap && r.freeKB != kMemUnknown)
+        n += snprintf(out + n, cap - n, " \u00b7 RAM free %u KB, lowest %u KB", r.freeKB, r.lowKB);
     if (n <= 0) return 0;
     return static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : cap - 1;
 }
