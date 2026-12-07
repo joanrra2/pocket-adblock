@@ -471,7 +471,7 @@ function lowRamNotice(s){
  tips.push(tr('Blocklist and firmware checks use HTTPS for a few seconds each: keep them to once a day.'));
  return tr('Memory ran low on this board (lowest {0} KB free since it started). Boards without PSRAM have little to spare, and running out can restart them.',n(s.memory.internalMin/1024|0))+' '+tips.join(' ');
 }
-function mqttHint(){const u=$('#f-mqtt-uri').value.trim();$('#mqtthint').hidden=!(S&&S.memory&&!S.memory.psram&&/^mqtts:\/\//i.test(u))}
+function mqttHint(){const u=$('#f-mqtt-uri').value.trim();const show=Boolean(S&&S.memory&&!S.memory.psram&&/^mqtts:\/\//i.test(u));$('#mqtthint').hidden = !show}
 $('#f-mqtt-uri').addEventListener('input',mqttHint);
 const LOG_CLASS={E:'e',W:'w'};
 function logTime(ms){

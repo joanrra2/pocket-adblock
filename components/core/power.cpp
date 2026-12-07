@@ -20,11 +20,12 @@ constexpr const char* TAG = "power";
 constexpr int64_t kQuietUs = 1000 * 1000;       // full speed this long after the last query
 constexpr int64_t kRadioHoldUs = 10 * 1000000;  // radio awake this long after the last query (Balanced, see power.hpp)
 
-std::atomic<uint8_t> sMode{Balanced};
-std::atomic<bool> sRadioRecheck{true};  // the mode changed: set the radio again
-std::atomic<bool> sNapping{false};
-int64_t sLastQuery = 0;  // DNS task only
-int8_t sRadio = -1;      // DNS task only: 1 napping, 0 awake, -1 not set (Wi-Fi not started yet)
+// Runtime state: const is not possible.
+std::atomic<uint8_t> sMode{Balanced};   // NOSONAR set from the web task, read by the DNS task
+std::atomic<bool> sRadioRecheck{true};  // NOSONAR the mode changed: set the radio again
+std::atomic<bool> sNapping{false};      // NOSONAR the radio's state, for the status page
+int64_t sLastQuery = 0;  // NOSONAR DNS task only
+int8_t sRadio = -1;      // NOSONAR DNS task only: 1 napping, 0 awake, -1 not set (Wi-Fi not started yet)
 
 #if CONFIG_PM_ENABLE
 esp_pm_lock_handle_t sDnsLock = nullptr;   // DNS task only
@@ -41,7 +42,9 @@ void createLocks()
 
 const char* name(uint8_t mode)
 {
-    return mode == Full ? "full" : mode == Saver ? "saver" : "balanced";
+    if (mode == Full) return "full";
+    if (mode == Saver) return "saver";
+    return "balanced";
 }
 
 bool parse(const char* text, uint8_t* mode)
