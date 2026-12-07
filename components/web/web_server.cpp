@@ -407,7 +407,8 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
     j.num("freeHeap", static_cast<int64_t>(esp_get_free_heap_size()));
     j.num("minFreeHeap", static_cast<int64_t>(esp_get_minimum_free_heap_size()));
     if (float c = 0; chip_temp::read(&c)) j.num("chipTempC10", static_cast<int64_t>(c * 10 + (c < 0 ? -0.5f : 0.5f)));
-    j.num("cpuMhz", power::cpuMhz());
+    // Not the CPU clock: read while this request runs, it is always the top one.
+    j.boolean("radioNap", power::radioNapping());
     j.boolean("defaultPassword", d_.cfg.usingDefaultAdminPassword());
     j.boolean("firmwarePendingVerify", FirmwareUpdater::pendingVerify());
 

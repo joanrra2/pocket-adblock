@@ -1,10 +1,12 @@
 #include "sinkhole/power.hpp"
 
+#include <atomic>
 #include <cstring>
 
 #include "esp_log.h"
 #include "esp_private/esp_clk.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "sdkconfig.h"
 
 #if CONFIG_PM_ENABLE
@@ -15,13 +17,19 @@ namespace sinkhole::power {
 
 namespace {
 constexpr const char* TAG = "power";
-constexpr int64_t kQuietUs = 1000 * 1000;  // full speed this long after the last query
+constexpr int64_t kQuietUs = 1000 * 1000;       // full speed this long after the last query
+constexpr int64_t kRadioHoldUs = 10 * 1000000;  // radio awake this long after the last query (Balanced, see power.hpp)
+
+std::atomic<uint8_t> sMode{Balanced};
+std::atomic<bool> sRadioRecheck{true};  // the mode changed: set the radio again
+std::atomic<bool> sNapping{false};
+int64_t sLastQuery = 0;  // DNS task only
+int8_t sRadio = -1;      // DNS task only: 1 napping, 0 awake, -1 not set (Wi-Fi not started yet)
 
 #if CONFIG_PM_ENABLE
 esp_pm_lock_handle_t sDnsLock = nullptr;   // DNS task only
 esp_pm_lock_handle_t sWorkLock = nullptr;  // counted by esp_pm, any task
 bool sBoosted = false;
-int64_t sLastBusy = 0;
 
 void createLocks()
 {
@@ -47,6 +55,8 @@ bool parse(const char* text, uint8_t* mode)
 
 void apply(uint8_t mode)
 {
+    sMode = mode;
+    sRadioRecheck = true;
 #if CONFIG_PM_ENABLE
     createLocks();
     const int maxMhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
@@ -67,18 +77,32 @@ void apply(uint8_t mode)
 
 void busy()
 {
+    sLastQuery = esp_timer_get_time();
 #if CONFIG_PM_ENABLE
-    sLastBusy = esp_timer_get_time();
     if (!sBoosted && sDnsLock && esp_pm_lock_acquire(sDnsLock) == ESP_OK) sBoosted = true;
 #endif
 }
 
 void tick()
 {
+    const int64_t quietFor = esp_timer_get_time() - sLastQuery;
 #if CONFIG_PM_ENABLE
-    if (sBoosted && esp_timer_get_time() - sLastBusy >= kQuietUs && esp_pm_lock_release(sDnsLock) == ESP_OK)
-        sBoosted = false;
+    if (sBoosted && quietFor >= kQuietUs && esp_pm_lock_release(sDnsLock) == ESP_OK) sBoosted = false;
 #endif
+    const uint8_t mode = sMode;
+    const bool nap = mode == Saver || (mode == Balanced && quietFor >= kRadioHoldUs);
+    if (sRadioRecheck.exchange(false)) sRadio = -1;
+    if (sRadio == (nap ? 1 : 0)) return;
+    // Fails until Wi-Fi has started: tried again on the next tick.
+    if (esp_wifi_set_ps(nap ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE) == ESP_OK) {
+        sRadio = nap ? 1 : 0;
+        sNapping = nap;
+    }
+}
+
+bool radioNapping()
+{
+    return sNapping;
 }
 
 void beginWork()

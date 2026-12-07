@@ -91,8 +91,8 @@ esp_err_t WifiManager::begin()
     err = esp_wifi_start();
     if (err != ESP_OK) return err;
 
-    // Latency: modem sleep parks the radio between beacons and can add ~100 ms
-    // to every reply, so the radio stays awake unless power saving asks for it.
+    // Modem sleep parks the radio between beacons and can add ~100 ms to a
+    // reply: power::tick sets it per mode (awake while queries come in).
     powerSettingChanged();
 
     uint8_t low = 0;
@@ -127,8 +127,7 @@ void WifiManager::applyTxPower()
 void WifiManager::powerSettingChanged()
 {
     const uint8_t mode = cfg_.read([](const Settings& s) { return s.powerSave; });
-    power::apply(mode);
-    esp_wifi_set_ps(power::wifiSleep(mode) ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+    power::apply(mode);  // the radio follows from the DNS task's next tick
 }
 
 void WifiManager::txSettingChanged()

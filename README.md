@@ -219,15 +219,15 @@ with `CONFIG_SINKHOLE_WIFI_MAX_TX_POWER` set pins the level and ignores this set
 chip's own temperature on boards with a sensor (ESP32-C3, C6 and S3; the classic ESP32
 has none). It is the die's temperature, which runs warmer than the room.
 
-**Power saving** (*Settings → Your Wi-Fi*; *Updates → Firmware* shows the processor's clock):
+**Power saving** (*Settings → Your Wi-Fi*; *Updates → Firmware* shows whether the radio is napping):
 
 | Choice | What it does |
 |---|---|
-| Balanced (default) | Full speed while devices are asking for names and during downloads; after a quiet second the processor slows to 80 MHz. Answers are as fast as before |
+| Balanced (default) | Full speed while devices are asking for names and during downloads. After a quiet second the processor slows down; after 10 quiet seconds the Wi-Fi radio naps between the router's beacons too. The first lookup after a pause takes about 50 ms longer (at most ~0.12 s); the ones after it are as fast as before. On an S3 in a home network: 26.7-29.5 °C, against 36.7 °C at full speed |
 | Off: full speed | The processor never slows down (as before 0.7.2) |
-| Saver: CPU and radio | Balanced, and the Wi-Fi radio also naps between the router's beacons (down to 40 MHz). The coolest: an S3 ran about 10 °C cooler. An answer can take up to 0.1 s longer (measured: +65 ms median) |
+| Saver: radio always napping | The radio naps all the time, even while devices are asking: the coolest (26.7 °C on the same S3), but every answer can take up to 0.1 s longer (measured: +65 ms median) |
 
-The radio, not the processor, makes most of the heat: if a board runs hot, Saver is the setting that helps.
+The radio, not the processor, makes most of the heat. Balanced keeps the hold short on purpose: phones and TVs look names up every 20-40 s in the background, and with a one-minute hold the radio never napped. *Updates → Firmware* shows whether it is napping right now.
 
 By default the blocklist checks for a new version every 6 h; this project rebuilds
 its lists daily (see [How blocklists are updated](#how-blocklists-are-updated)). You can pick another list or URL, or upload your own, under **Updates**.
