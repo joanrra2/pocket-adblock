@@ -97,7 +97,10 @@ jobs:
           sudo cp build/pocket-adblock.bin "dist/pocket-adblock-${{ matrix.name }}-ota.bin"
           # Separate flash images for the browser installer (keeps settings on update).
           sudo python3 tools/collect_parts.py build "${{ matrix.name }}" parts
-          sudo chown -R "$(id -u):$(id -g)" dist parts
+          # The ELF turns a crash's PC (Updates -> Restarts) into a function and line.
+          mkdir -p elf
+          sudo cp build/pocket-adblock.elf "elf/pocket-adblock-${{ matrix.name }}.elf"
+          sudo chown -R "$(id -u):$(id -g)" dist parts elf
       - uses: actions/upload-artifact@v4
         with:
           name: fw-${{ matrix.name }}
@@ -106,6 +109,10 @@ jobs:
         with:
           name: parts-${{ matrix.name }}
           path: parts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elf-${{ matrix.name }}
+          path: elf/*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -120,6 +127,15 @@ jobs:
           pattern: fw-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: elf-*
+          path: elf
+          merge-multiple: true
+      - name: Debug symbols
+        # One zip next to the images, to decode a crash's addresses:
+        #   riscv32-esp-elf-addr2line -pfiaC -e pocket-adblock-<board>.elf <pc> <ra>
+        run: cd elf && zip -9 "../dist/pocket-adblock-${GITHUB_REF_NAME}-elf.zip" *.elf
       - name: Update manifest
         run: |
           python3 tools/make_manifest.py --version "$GITHUB_REF_NAME" --bins dist --out dist/manifest.json \

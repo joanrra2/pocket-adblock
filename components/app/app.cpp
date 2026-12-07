@@ -137,8 +137,14 @@ void App::bootEvents()
 {
     std::array<BootLog::Record, 2> r{};
     const size_t n = BootLog::list(r.data(), r.size());
-    if (n && BootLog::unexpected(r[0]))
-        events::emit(events::Restart, "Restarted after a %s (firmware %s)", BootLog::why(r[0]), r[0].version);
+    if (n && BootLog::unexpected(r[0])) {
+        char detail[160];
+        if (BootLog::crashDetail(r[0], detail, sizeof(detail)))
+            events::emit(events::Restart, "Restarted after a %s (firmware %s): %s", BootLog::why(r[0]), r[0].version,
+                         detail);
+        else
+            events::emit(events::Restart, "Restarted after a %s (firmware %s)", BootLog::why(r[0]), r[0].version);
+    }
     if (n == 2 && strcmp(r[0].version, r[1].version) != 0)
         events::emit(events::Restart, "Firmware updated: %s -> %s", r[1].version, r[0].version);
 }
@@ -404,7 +410,6 @@ void App::startHistory()
     args.callback = [](void* arg) {
         auto* self = static_cast<App*>(arg);
         self->history_.sample(self->counters_.allowed, self->counters_.blocked);
-        BootLog::tick();  // a crash later still knows how long this boot ran
     };
     esp_timer_handle_t t = nullptr;
     if (esp_timer_create(&args, &t) == ESP_OK)

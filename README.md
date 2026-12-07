@@ -496,6 +496,12 @@ few commands back. Outgoing HTTPS only, nothing to open on the router.
   restarts by itself is easy to spot. Times come from NTP (`pool.ntp.org`, set with
   `SINKHOLE_NTP_SERVER`; empty turns the clock off) and are shown in your browser's
   time zone. Only a power cut loses the time of the boot it ended.
+  After a crash or watchdog reset the row also says what failed, in which task and
+  where (`Load access fault · task dns · pc 0x42012abc ra 0x42011fe0 addr 0x00000000`).
+  Each release has a `*-elf.zip`; with its ELF,
+  `riscv32-esp-elf-addr2line -pfiaC -e pocket-adblock-<board>.elf <pc> <ra>`
+  (`xtensa-esp32s3-elf-addr2line` and so on for Xtensa chips) names the function and line.
+  Send that line when you report a crash.
 - **Device log:** *Updates → Device log* shows what the firmware prints on the serial
   port, live, with warnings and errors highlighted, and downloads it as a text file:
   the last 64 KB on boards with PSRAM, the last 4 KB (about 40 lines) otherwise.

@@ -435,7 +435,7 @@ const fill=(f,o)=>{for(const el of $(`form[data-f="${f}"]`).elements)if(el.name&
 const when=t=>new Date(t*1000).toLocaleString(LANG=='es'?'es':undefined,{dateStyle:'medium',timeStyle:'short'});
 let bootsAt=0;
 async function loadBoots(){if(Date.now()-bootsAt<60000)return;bootsAt=Date.now();const r=await api('/api/restarts');
- $('#boots').innerHTML=r.items.map((b,i)=>`<dt>${b.at?esc(when(b.at)):tr(i?'time unknown':'this boot')}</dt><dd><span class="${b.unexpected?'wa':''}">${esc(tr(b.why))}</span> · ${esc(b.version)}${b.ranFor?' · '+tr(i?'ran {0}':'up {0}',ago(b.ranFor)):''}</dd>`).join('')||'<dt>–</dt><dd></dd>'}
+ $('#boots').innerHTML=r.items.map((b,i)=>`<dt>${b.at?esc(when(b.at)):tr(i?'time unknown':'this boot')}</dt><dd><span class="${b.unexpected?'wa':''}">${esc(tr(b.why))}</span> · ${esc(b.version)}${b.ranFor?' · '+tr(i?'ran {0}':'up {0}',ago(b.ranFor)):''}${b.detail?'<br><span class="k">'+esc(b.detail)+'</span>':''}</dd>`).join('')||'<dt>–</dt><dd></dd>'}
 // Notifications (Pro builds): settings and how sending went.
 async function loadNotify(){
  const n=await api('/api/notify'),f=$('form[data-f="notify"]');
