@@ -8,6 +8,7 @@
 #include "sdkconfig.h"
 #include "sinkhole/events.hpp"
 #include "sinkhole/memory.hpp"
+#include "sinkhole/power.hpp"
 #include "sinkhole/text.hpp"
 #include "sinkhole/updaters.hpp"
 
@@ -468,6 +469,9 @@ esp_err_t Updater::httpGet(const char* url, Sink sink, void* ctx, char* why, siz
         snprintf(why, whyLen, "http client init failed");
         return ESP_ERR_NO_MEM;
     }
+    // Full clock for the handshake and the flash writes: the TLS session (and
+    // its RAM) is over sooner.
+    power::beginWork();
 
     esp_err_t result = ESP_FAIL;
     int status = 0;
@@ -514,6 +518,7 @@ esp_err_t Updater::httpGet(const char* url, Sink sink, void* ctx, char* why, siz
 done:
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
+    power::endWork();
     return result;
 }
 

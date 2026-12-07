@@ -16,6 +16,7 @@
 #endif
 #include "sinkhole/secret.hpp"
 #include "sinkhole/text.hpp"
+#include "sinkhole/power.hpp"
 #include "sinkhole/tx_power.hpp"
 
 namespace sinkhole {
@@ -91,8 +92,8 @@ esp_err_t WifiManager::begin()
     if (err != ESP_OK) return err;
 
     // Latency: modem sleep parks the radio between beacons and can add ~100 ms
-    // to every reply. A DNS server is mains-powered, so keep the radio awake.
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    // to every reply, so the radio stays awake unless power saving asks for it.
+    powerSettingChanged();
 
     uint8_t low = 0;
     nvs::loadU8(kLowTxKey, low);  // the level that last worked (Auto mode)
@@ -121,6 +122,13 @@ void WifiManager::applyTxPower()
     const Pick p = cfg_.read([](const Settings& s) { return Pick{s.txPower, s.txQdbm}; });
     esp_wifi_set_max_tx_power(tx::target(p.mode, p.q, lowTx_));
 #endif
+}
+
+void WifiManager::powerSettingChanged()
+{
+    const uint8_t mode = cfg_.read([](const Settings& s) { return s.powerSave; });
+    power::apply(mode);
+    esp_wifi_set_ps(power::wifiSleep(mode) ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
 }
 
 void WifiManager::txSettingChanged()

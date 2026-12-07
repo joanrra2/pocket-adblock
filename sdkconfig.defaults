@@ -35,6 +35,16 @@ CONFIG_MBEDTLS_PEM_WRITE_C=n
 CONFIG_MBEDTLS_PKCS7_C=n
 CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
 CONFIG_MBEDTLS_KEY_EXCHANGE_RSA=n
+# TLS client only: the web UI is plain HTTP; MQTT, updates, DNS over TLS and
+# notifications are clients. Keeps the signed 4 MB ESP32-C6 image in its slot.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+
+# ---- memory ----
+# TLS buffers sized to each record and freed between them, not 16 KB + 4 KB
+# kept for the whole connection: an idle mqtts:// link takes ~4 KB instead of
+# ~26 KB, a blocklist download ~11 KB less at its peak (measured on an S3 with
+# no PSRAM; downloads just as fast). Matters most on boards without PSRAM.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 
 # ---- HTTP server ----
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
@@ -71,3 +81,8 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=5120
 # Wi-Fi/IP event handlers run here (AP policy, reconnect, logging): 2304 is tight.
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 CONFIG_FREERTOS_HZ=1000
+
+# ---- power ----
+# Clock scaling (power.hpp): full speed while DNS queries arrive, a low clock
+# when idle. No light sleep: the server must hear every query.
+CONFIG_PM_ENABLE=y

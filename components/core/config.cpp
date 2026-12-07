@@ -257,6 +257,7 @@ size_t Config::validBytes(uint16_t version)
         case 13: return offsetof(Settings, dhcpServer);
         case 14: return offsetof(Settings, adminHash);
         case 15: return offsetof(Settings, txQdbm);
+        case 16: return offsetof(Settings, powerSave);
         case kVersion: return sizeof(Settings);
         default:
             // Newer firmware wrote it (rollback / downgrade): fields are only ever

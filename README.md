@@ -219,6 +219,16 @@ with `CONFIG_SINKHOLE_WIFI_MAX_TX_POWER` set pins the level and ignores this set
 chip's own temperature on boards with a sensor (ESP32-C3, C6 and S3; the classic ESP32
 has none). It is the die's temperature, which runs warmer than the room.
 
+**Power saving** (*Settings → Your Wi-Fi*; *Updates → Firmware* shows the processor's clock):
+
+| Choice | What it does |
+|---|---|
+| Balanced (default) | Full speed while devices are asking for names and during downloads; after a quiet second the processor slows to 80 MHz. Answers are as fast as before |
+| Off: full speed | The processor never slows down (as before 0.7.2) |
+| Saver: CPU and radio | Balanced, and the Wi-Fi radio also naps between the router's beacons (down to 40 MHz). The coolest: an S3 ran about 10 °C cooler. An answer can take up to 0.1 s longer (measured: +65 ms median) |
+
+The radio, not the processor, makes most of the heat: if a board runs hot, Saver is the setting that helps.
+
 By default the blocklist checks for a new version every 6 h; this project rebuilds
 its lists daily (see [How blocklists are updated](#how-blocklists-are-updated)). You can pick another list or URL, or upload your own, under **Updates**.
 
@@ -501,7 +511,12 @@ few commands back. Outgoing HTTPS only, nothing to open on the router.
   Each release has a `*-elf.zip`; with its ELF,
   `riscv32-esp-elf-addr2line -pfiaC -e pocket-adblock-<board>.elf <pc> <ra>`
   (`xtensa-esp32s3-elf-addr2line` and so on for Xtensa chips) names the function and line.
-  Send that line when you report a crash.
+  Send that line when you report a crash. The row also says how much internal RAM
+  was free at the crash and the least it had since boot: near 0 means it ran out.
+- **Low memory:** on a board without PSRAM that came close to running out (under 20 KB
+  free at some point), the Overview says so and what to turn off: mqtts:// (mqtt:// on
+  your home network), DNS over TLS, frequent HTTPS checks. Each encrypted connection
+  needs about 35 KB while it connects.
 - **Device log:** *Updates → Device log* shows what the firmware prints on the serial
   port, live, with warnings and errors highlighted, and downloads it as a text file:
   the last 64 KB on boards with PSRAM, the last 4 KB (about 40 lines) otherwise.

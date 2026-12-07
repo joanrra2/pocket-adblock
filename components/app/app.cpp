@@ -74,6 +74,7 @@ void App::start()
     updater_.start();
     wol_.begin();
     mqtt_.start();
+    if (wifi_.connected()) mqtt_.uplinkUp();  // else onUplinkChange does it
     wol_.setListener(&App::onHostState, this);
     wol_.setResultListener(&App::onHostResult, this);
     wol_.setRemovedListener(&MqttBridge::onHostRemoved, &mqtt_);
@@ -138,7 +139,7 @@ void App::bootEvents()
     std::array<BootLog::Record, 2> r{};
     const size_t n = BootLog::list(r.data(), r.size());
     if (n && BootLog::unexpected(r[0])) {
-        char detail[160];
+        char detail[200];
         if (BootLog::crashDetail(r[0], detail, sizeof(detail)))
             events::emit(events::Restart, "Restarted after a %s (firmware %s): %s", BootLog::why(r[0]), r[0].version,
                          detail);
@@ -247,6 +248,7 @@ void App::onUplinkChange(void* ctx, bool connected)
     if (connected) {
         applyUpstream(ctx);
         BootLog::startTimeSync();
+        self->mqtt_.uplinkUp();
     }
     self->updateCaptive();
 }
