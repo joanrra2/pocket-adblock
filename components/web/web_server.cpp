@@ -21,6 +21,7 @@
 #include "sdkconfig.h"
 #include "sinkhole/backup_reader.hpp"
 #include "sinkhole/chip_temp.hpp"
+#include "sinkhole/top_n.hpp"
 #include "sinkhole/events.hpp"
 #include "sinkhole/json_writer.hpp"
 #include "sinkhole/log_buffer.hpp"
@@ -683,18 +684,11 @@ esp_err_t WebServer::getTop(httpd_req_t* req)
         j.endArray();
     }
     const size_t n = d_.log.privacy() >= 2 ? 0 : d_.clients.snapshot(sClientSnap, ClientTable::kCapacity);
-    size_t order[5];
-    size_t k = 0;
-    for (size_t i = 0; i < n; i++) {  // top 5 by total queries
-        const uint32_t t = sClientSnap[i].blocked + sClientSnap[i].allowed;
-        size_t pos = k < 5 ? k++ : 4;
-        if (k == 5 && pos == 4 && t <= sClientSnap[order[4]].blocked + sClientSnap[order[4]].allowed) continue;
-        while (pos > 0 && sClientSnap[order[pos - 1]].blocked + sClientSnap[order[pos - 1]].allowed < t) {
-            order[pos] = order[pos - 1];
-            pos--;
-        }
-        order[pos] = i;
-    }
+    // Top 5 by total queries. (Up to 0.7.2 the fifth client was compared with
+    // order[4] before it was written: a crash on networks with 5+ devices.)
+    std::array<size_t, 5> order{};
+    const size_t k = topN(
+        n, [](size_t i) { return sClientSnap[i].blocked + sClientSnap[i].allowed; }, order.data(), order.size());
     j.beginArray("clients");
     std::array<char, DeviceNames::kMaxName> name{};
     for (size_t i = 0; i < k; i++) {

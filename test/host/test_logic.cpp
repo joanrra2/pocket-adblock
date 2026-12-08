@@ -23,6 +23,7 @@
 #include "sinkhole/hash_table.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
+#include "sinkhole/top_n.hpp"
 #include "sinkhole/tx_power.hpp"
 
 using namespace sinkhole;
@@ -702,6 +703,35 @@ static void testTxPower()
     CHECK(std::strcmp(tx::name(tx::Custom), "custom") == 0 && std::strcmp(tx::name(9), "auto") == 0);
 }
 
+// topN against a stable sort, for every list length around the cut and with
+// ties; out is pre-filled with indices out of range, so reading an entry it
+// has not written yet (the 0.7.2 crash) shows up as a wrong answer.
+static void testTopN()
+{
+    uint32_t seed = 12345;
+    auto rnd = [&seed](uint32_t mod) {
+        seed = seed * 1103515245u + 12345u;
+        return (seed >> 16) % mod;
+    };
+    for (size_t max : {0u, 1u, 5u}) {
+        for (size_t n = 0; n <= 12; n++) {
+            for (int round = 0; round < 200; round++) {
+                std::vector<uint32_t> v(n);
+                for (auto& x : v) x = rnd(round % 2 ? 4 : 1000);  // odd rounds: many ties
+                std::array<size_t, 5> out;
+                out.fill(1000000);
+                const size_t k = topN(n, [&v](size_t i) { return v.at(i); }, out.data(), max);
+                std::vector<size_t> want(n);
+                for (size_t i = 0; i < n; i++) want[i] = i;
+                std::stable_sort(want.begin(), want.end(), [&v](size_t a, size_t b) { return v[a] > v[b]; });
+                want.resize(std::min(n, max));
+                CHECK(k == want.size());
+                CHECK(std::equal(want.begin(), want.end(), out.begin()));
+            }
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -715,6 +745,7 @@ int main(int argc, char** argv)
     testNotifyParse();
     testBackupReader();
     testTxPower();
+    testTopN();
     std::printf(failures ? "%d FAILED\n" : "all host tests passed\n", failures);
     return failures ? 1 : 0;
 }
