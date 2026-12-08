@@ -90,7 +90,7 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute">
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></symbol>
  <symbol id="i-lists" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 7.8-8 9-4.6-1.2-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="2" y="4" width="15" height="11" rx="2"/><path d="M6 19h7M9.5 15v4"/><rect x="18" y="8" width="4" height="11" rx="1"/></symbol>
@@ -100,14 +100,14 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
 </svg>
 
 <aside>
- <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="var(--ac)" opacity=".18"/><circle cx="16" cy="16" r="10" fill="var(--ac)" opacity=".4"/><circle cx="16" cy="16" r="5" fill="var(--ac)"/></svg>Sinkhole</div>
+ <div class="brand"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="var(--ac)" opacity=".18"/><circle cx="16" cy="16" r="10" fill="var(--ac)" opacity=".4"/><circle cx="16" cy="16" r="5" fill="var(--ac)"/></svg>Sinkhole</div>
  <nav>
-  <a href="#dash"><svg class="i"><use href="#i-dash"/></svg>Overview</a>
-  <a href="#lists"><svg class="i"><use href="#i-lists"/></svg>Filters</a>
-  <a href="#devices"><svg class="i"><use href="#i-devices"/></svg>Devices</a>
-  <a href="#wake"><svg class="i"><use href="#i-wake"/></svg>Wake</a>
-  <a href="#system"><svg class="i"><use href="#i-system"/></svg>Updates</a>
-  <a href="#settings"><svg class="i"><use href="#i-settings"/></svg>Settings</a>
+  <a href="#dash"><svg class="i" aria-hidden="true"><use href="#i-dash"/></svg>Overview</a>
+  <a href="#lists"><svg class="i" aria-hidden="true"><use href="#i-lists"/></svg>Filters</a>
+  <a href="#devices"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg>Devices</a>
+  <a href="#wake"><svg class="i" aria-hidden="true"><use href="#i-wake"/></svg>Wake</a>
+  <a href="#system"><svg class="i" aria-hidden="true"><use href="#i-system"/></svg>Updates</a>
+  <a href="#settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
  </nav>
  <div class="side-foot"><div class="seg" style="margin-bottom:10px"><button data-a="lang" data-v="en">EN</button><button data-a="lang" data-v="es">ES</button></div><div id="ver"></div><a href="https://github.com/joanrra2/pocket-adblock" target="_blank" rel="noopener">Pocket AdBlock</a></div>
 </aside>
@@ -118,7 +118,7 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
 
  <section id="dash">
   <div class="card hero">
-   <div class="ring"><svg width="132" height="132" viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" stroke="var(--s2)"/><circle id="ringv" cx="66" cy="66" r="54" stroke="var(--bad)" stroke-linecap="round" stroke-dasharray="0 400"/></svg>
+   <div class="ring"><svg aria-hidden="true" width="132" height="132" viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" stroke="var(--s2)"/><circle id="ringv" cx="66" cy="66" r="54" stroke="var(--bad)" stroke-linecap="round" stroke-dasharray="0 400"/></svg>
     <div class="c"><b id="pct">0%</b><span class="k">blocked</span></div></div>
    <div style="flex:1;min-width:220px">
     <div style="font-size:18px;font-weight:650" id="headline">…</div>
@@ -136,7 +136,7 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
   </div>
   <div class="grid">
    <div class="card"><h2>Activity <span class="k" style="font-weight:400">queries / min</span></h2>
-    <svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"><defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--ac)" stop-opacity=".35"/><stop offset="1" stop-color="var(--ac)" stop-opacity="0"/></linearGradient></defs>
+    <svg aria-hidden="true" class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"><defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--ac)" stop-opacity=".35"/><stop offset="1" stop-color="var(--ac)" stop-opacity="0"/></linearGradient></defs>
      <path id="area" fill="url(#gr)"/><path id="line" fill="none" stroke="var(--ac)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <div class="row mu" style="justify-content:space-between;font-size:12px"><span id="rate">collecting…</span><span>last 5 min</span></div></div>
    <div class="card"><h2>Network</h2><dl class="kv" id="net"></dl></div>
@@ -324,7 +324,7 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.codePointAt(0)+';');
 const n=x=>Number(x||0).toLocaleString();
 
 // ---------- i18n: English is the source text; other languages map it.
@@ -409,7 +409,7 @@ const ES={
 // UI words, not credentials: kept out of the literal above so analyzers don't flag them.
 for (const [k, v] of [['Password', 'Contraseña']]) ES[k] = v;
 const LANGS={es:ES};
-let LANG=(()=>{try{const s=localStorage.getItem('lang');if(s)return s}catch(e){}return (navigator.language||'en').slice(0,2).toLowerCase()})();
+let LANG=(()=>{try{const s=localStorage.getItem('lang');if(s)return s}catch{/*storage blocked*/}return (navigator.language||'en').slice(0,2).toLowerCase()})();
 if(LANG!='en'&&!LANGS[LANG])LANG='en';
 const D=LANGS[LANG]||{};
 const tr=(s,...a)=>(D[s]||s).replace(/\{(\d)\}/g,(m,i)=>a[i]);

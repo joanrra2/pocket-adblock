@@ -51,13 +51,14 @@ inline bool matches(const char* name, size_t len, const char* entry)
 // name: lower-case, no trailing dot (as parsed by dns::parseQuery).
 inline Hit check(const char* name, size_t len, uint8_t flags)
 {
+    using enum Hit;
     if (flags & kCanary)
         for (const char* e : kCanaryNames)
-            if (matches(name, len, e)) return Hit::Canary;
+            if (matches(name, len, e)) return Canary;
     if (flags & kEncryptedDns)
         for (const char* e : kEncryptedDnsNames)
-            if (matches(name, len, e)) return Hit::EncryptedDns;
-    return Hit::None;
+            if (matches(name, len, e)) return EncryptedDns;
+    return None;
 }
 
 }  // namespace sinkhole::guard

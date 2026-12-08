@@ -157,8 +157,9 @@ float WifiManager::txPowerDbm() const
 
 void WifiManager::configureAp()
 {
-    char cfgSsid[33], cfgPass[65];
-    cfg_.read([&](const Settings& s) {
+    char cfgSsid[33];
+    char cfgPass[65];
+    cfg_.read([&cfgSsid, &cfgPass](const Settings& s) {
         copyStr(cfgSsid, s.apSsid);
         copyStr(cfgPass, s.apPass);
         return 0;
@@ -215,9 +216,12 @@ void WifiManager::applyIpConfig()
 {
     struct {
         bool staticIp;
-        uint32_t ipAddr, ipMask, ipGw, ipDns;
+        uint32_t ipAddr;
+        uint32_t ipMask;
+        uint32_t ipGw;
+        uint32_t ipDns;
     } s;
-    cfg_.read([&](const Settings& c) {
+    cfg_.read([&s](const Settings& c) {
         s = {c.staticIp, c.ipAddr, c.ipMask, c.ipGw, c.ipDns};
         return 0;
     });
@@ -443,7 +447,7 @@ esp_err_t WifiManager::scan(ScanResult* out, size_t max, size_t& count)
 
     for (uint16_t i = 0; i < n; i++) {
         const wifi_ap_record_t& r = raw_[i];
-        const char* ssid = reinterpret_cast<const char*>(r.ssid);
+        const auto* ssid = reinterpret_cast<const char*>(r.ssid);
         if (!ssid[0]) continue;
         size_t j = 0;
         while (j < count && strcmp(out[j].ssid, ssid) != 0) j++;
@@ -544,15 +548,15 @@ void WifiManager::handleEvent(esp_event_base_t base, int32_t id, void* data)
                     if (attempts_ % kTxToggleAfter == 0 && tx::fallsBack(txMode)) {
                         lowTx_ = !lowTx_;
                         applyTxPower();
-                        ESP_LOGW(TAG, "%s TX power: trying %s", tx::name(txMode),
-                                 txMode == tx::Auto ? (lowTx_ ? "reduced (8.5 dBm)" : "full")
-                                                    : (lowTx_ ? "full" : "the custom level"));
+                        const char* level = lowTx_ ? "full" : "the custom level";
+                        if (txMode == tx::Auto) level = lowTx_ ? "reduced (8.5 dBm)" : "full";
+                        ESP_LOGW(TAG, "%s TX power: trying %s", tx::name(txMode), level);
                     }
 #endif
                 }
                 // A pending timer means an attempt is already on its way (connectSoon);
-        // during a scan, scan() restarts the attempt itself.
-        if (configured_ && !scanning_ && !esp_timer_is_active(retryTimer_)) scheduleRetry();
+                // during a scan, scan() restarts the attempt itself.
+                if (configured_ && !scanning_ && !esp_timer_is_active(retryTimer_)) scheduleRetry();
                 updateAp();  // never leave the device unreachable
                 if (was && !ethUp_ && listener_) listener_(listenerCtx_, false);
                 break;
@@ -665,17 +669,19 @@ void WifiManager::onEthernet(bool up, const esp_netif_ip_info_t* info)
 
 WifiStatus WifiManager::status() const
 {
+    using enum LinkState;
     WifiStatus s{};
     if (ethUp_ || connected_)
-        s.state = LinkState::Connected;
+        s.state = Connected;
     else if (!configured_)
-        s.state = LinkState::NotConfigured;
+        s.state = NotConfigured;
     else
-        s.state = attempts_ ? LinkState::Failed : LinkState::Connecting;
+        s.state = attempts_ ? Failed : Connecting;
     s.lastReason = lastReason_;
     s.attempts = attempts_;
-    const uint32_t now = uptimeSeconds(), at = retryAt_;
-    s.nextRetryS = (s.state == LinkState::Failed && at > now) ? at - now : 0;
+    const uint32_t now = uptimeSeconds();
+    const uint32_t at = retryAt_;
+    s.nextRetryS = (s.state == Failed && at > now) ? at - now : 0;
     s.apOn = apOn_;
     s.apClients = apClients_;
     const uint32_t f = forcedUntil_;
@@ -685,10 +691,11 @@ WifiStatus WifiManager::status() const
 
 const char* WifiManager::stateText(LinkState s)
 {
+    using enum LinkState;
     switch (s) {
-        case LinkState::NotConfigured: return "not configured";
-        case LinkState::Connecting: return "connecting";
-        case LinkState::Connected: return "connected";
+        case NotConfigured: return "not configured";
+        case Connecting: return "connecting";
+        case Connected: return "connected";
         default: return "retrying";
     }
 }

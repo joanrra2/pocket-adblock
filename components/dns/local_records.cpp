@@ -18,7 +18,7 @@ bool LocalRecords::normalize(const char* in, char out[kMaxName])
     while (*in == ' ' || *in == '\t' || *in == '.') in++;
     size_t n = 0;
     for (; *in && *in != ' ' && *in != '\t' && *in != '\r' && *in != '\n'; in++) {
-        const char c = static_cast<char>(tolower(static_cast<unsigned char>(*in)));
+        const auto c = static_cast<char>(tolower(static_cast<unsigned char>(*in)));
         if (!(isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.' || c == '_')) return false;
         if (n >= kMaxName - 1) return false;
         out[n++] = c;
@@ -93,20 +93,21 @@ bool LocalRecords::lookup(const char* name, size_t len, Kind& kind, uint32_t& ip
 {
     if (published_ == 0) return false;  // the common case: nothing configured
     LockGuard g(mu_);
+    using enum Kind;
     size_t best = 0;
     for (size_t i = 0; i < count_; i++) {
         const Record& r = records_[i];
         const size_t n = strlen(r.name);
-        if (r.kind == Kind::Address) {
+        if (r.kind == Address) {
             if (n == len && memcmp(r.name, name, len) == 0) {
-                kind = Kind::Address;
+                kind = Address;
                 ip = r.ip;
                 return true;
             }
         } else if (n > best && n <= len && memcmp(name + len - n, r.name, n) == 0 &&
                    (n == len || name[len - n - 1] == '.')) {
             best = n;
-            kind = Kind::Forward;
+            kind = Forward;
             ip = r.ip;
         }
     }

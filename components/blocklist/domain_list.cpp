@@ -19,7 +19,7 @@ bool DomainList::normalize(const char* in, char out[kMaxLen])
     while (*in == ' ' || *in == '\t' || *in == '*' || *in == '.') in++;
     size_t n = 0;
     for (; *in && n < kMaxLen - 1; in++) {
-        char c = static_cast<char>(tolower(static_cast<unsigned char>(*in)));
+        auto c = static_cast<char>(tolower(static_cast<unsigned char>(*in)));
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n') break;
         if (!(isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.' || c == '_'))
             return false;

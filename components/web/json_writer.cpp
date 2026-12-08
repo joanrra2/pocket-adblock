@@ -41,26 +41,29 @@ void JsonWriter::raw(const char* s)
 void JsonWriter::escaped(const char* s)
 {
     raw("\"", 1);
+    // Plain characters are copied in runs (one raw() per run, not per byte).
+    const char* run = s;
     for (; *s; s++) {
-        unsigned char c = static_cast<unsigned char>(*s);
-        if (c == '"' || c == '\\') {
-            char e[2] = {'\\', static_cast<char>(c)};
-            raw(e, 2);
-        } else if (c < 0x20) {
+        const auto c = static_cast<unsigned char>(*s);
+        if (c != '"' && c != '\\' && c >= 0x20) continue;
+        raw(run, static_cast<size_t>(s - run));
+        run = s + 1;
+        if (c < 0x20) {
             char e[8];
             snprintf(e, sizeof(e), "\\u%04x", c);
             raw(e);
         } else {
-            raw(reinterpret_cast<const char*>(&c), 1);
+            const char e[2] = {'\\', static_cast<char>(c)};
+            raw(e, 2);
         }
     }
+    raw(run, static_cast<size_t>(s - run));
     raw("\"", 1);
 }
 
 void JsonWriter::prefix(const char* key)
 {
-    const uint32_t bit = 1u << depth_;
-    if (firstMask_ & bit)
+    if (const uint32_t bit = 1u << depth_; firstMask_ & bit)
         firstMask_ &= ~bit;
     else
         raw(",", 1);

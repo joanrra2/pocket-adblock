@@ -42,7 +42,8 @@ constexpr uint32_t kDefaultIps[kTargets] = {
 inline bool isGoogleSearch(const char* name, size_t len)
 {
     if (len < 8 || memcmp(name, "google.", 7) != 0) return false;
-    size_t labels = 1, labelLen = 0;
+    size_t labels = 1;
+    size_t labelLen = 0;
     for (size_t i = 7; i < len; i++) {
         if (name[i] == '.') {
             if (!labelLen) return false;

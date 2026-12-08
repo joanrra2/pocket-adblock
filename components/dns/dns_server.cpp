@@ -29,7 +29,8 @@ constexpr TickType_t kTimeout = pdMS_TO_TICKS(CONFIG_SINKHOLE_DNS_UPSTREAM_TIMEO
 constexpr int kDrain = 16;  // datagrams per socket per select() wake
 constexpr uint32_t kLocalTtl = 60;  // local names: short, so edits show up quickly
 constexpr uint32_t kSafeTtl = 300;
-constexpr uint32_t kSafeRefreshS = 6 * 3600, kSafeRetryS = 60;
+constexpr uint32_t kSafeRefreshS = 6 * 3600;
+constexpr uint32_t kSafeRetryS = 60;
 
 // Non-blocking: select() can report a socket readable with nothing to read,
 // and a blocking recvfrom() would then hold the DNS task until the next
@@ -188,7 +189,8 @@ bool DnsServer::onClientPacket(int sock, int flags)
     }
     SINKHOLE_PERF_MARK(lap, perf::Client);
     if (captive_ && !v6) {
-        const uint32_t apIp = apIp_, mask = apMask_;
+        const uint32_t apIp = apIp_;
+        const uint32_t mask = apMask_;
         if (apIp && (clientIp & mask) == (apIp & mask)) {
             reply(from, false, buf_, dns::buildCaptive(buf_, sizeof(buf_), q, apIp));
             return true;

@@ -285,7 +285,12 @@ def main():
         assert all(d in kept or any(p in kept for p in parents(d)) for d in domains)
         domains = kept
     hashes = sorted({fnv(d.encode()) for d in domains})
-    payload = payload_v1(hashes) if version == 1 else payload_v2(hashes) if version == 2 else payload_v4(hashes)
+    if version == 1:
+        payload = payload_v1(hashes)
+    elif version == 2:
+        payload = payload_v2(hashes)
+    else:
+        payload = payload_v4(hashes)
 
     with open(out, 'wb') as f:  # NOSONAR - developer tool: the path is a command-line argument chosen by the person running it
         if not raw:

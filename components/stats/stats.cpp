@@ -11,6 +11,7 @@
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 #include "sinkhole/config.hpp"
+#include "sinkhole/text.hpp"
 
 namespace sinkhole {
 
@@ -304,8 +305,7 @@ void TopDomains::recordLocked(const char* name, bool blocked)
     }
     victim->key = key;
     victim->count = 1;
-    strncpy(victim->name, name, sizeof(victim->name) - 1);
-    victim->name[sizeof(victim->name) - 1] = '\0';
+    copyStr(victim->name, name);
 }
 
 size_t TopDomains::topLocked(bool blocked, Item* out, size_t max) const
@@ -336,8 +336,7 @@ void QueryLog::add(const ClientAddr& addr, const char* domain, bool blocked)
     e.uptime = uptimeSeconds();
     e.addr = privacy >= 2 ? ClientAddr{} : addr;
     e.blocked = blocked;
-    strncpy(e.domain, domain, sizeof(e.domain) - 1);
-    e.domain[sizeof(e.domain) - 1] = '\0';
+    copyStr(e.domain, domain);
     head_ = (head_ + 1) % cap_;
     if (count_ < cap_) count_++;
 }
@@ -362,7 +361,8 @@ size_t QueryLog::page(size_t& cursor, const QueryFilter& f, QueryEntry* out, siz
     QueryEntry chunk[16];
     size_t n = 0;
     for (;;) {
-        size_t got = 0, total;
+        size_t got = 0;
+        size_t total;
         {
             LockGuard g(mu_);
             total = count_;

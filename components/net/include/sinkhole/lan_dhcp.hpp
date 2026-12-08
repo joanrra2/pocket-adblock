@@ -36,8 +36,12 @@ public:
     // Counters since boot, for the status page and for telling "nothing
     // arrives" apart from "answers don't get through".
     struct Stats {
-        uint32_t discovers, requests, others;  // received on the home network
-        uint32_t offers, acks, naks;           // replies built
+        uint32_t discovers;  // received on the home network
+        uint32_t requests;
+        uint32_t others;
+        uint32_t offers;  // replies built
+        uint32_t acks;
+        uint32_t naks;
         uint32_t leases;                       // ACKs actually sent
         uint32_t lastLeaseIp;
     };
@@ -63,7 +67,7 @@ private:
     static esp_err_t stopInLwip(void* ctx);
 
     Mutex mu_;
-    void* dhcps_ = nullptr;  // dhcps_t*
+    void* dhcps_ = nullptr;  // lwIP's DHCP server (its type stays out of this header)
     esp_netif_t* netif_ = nullptr;
     Options opt_{};
     Options want_{};

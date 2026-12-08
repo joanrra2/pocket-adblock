@@ -61,6 +61,7 @@ def make_handler(device, auth):
             self._proxy('POST')
 
         def log_message(self, fmt, *args):
+            # Quiet: no line per request (the proxied API is polled every few seconds).
             pass
 
     return Handler
