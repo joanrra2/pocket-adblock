@@ -23,6 +23,7 @@
 #include "sinkhole/hash_table.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
+#include "sinkhole/services.hpp"
 #include "sinkhole/top_n.hpp"
 #include "sinkhole/tx_power.hpp"
 
@@ -732,6 +733,40 @@ static void testTopN()
     }
 }
 
+static void testServices()
+{
+    auto svc = [](const char* n, uint32_t mask) { return services::match(n, std::strlen(n), mask); };
+    auto bit = [](const char* id) {
+        for (size_t i = 0; i < services::kServices.size(); i++)
+            if (std::strcmp(services::kServices[i].id, id) == 0) return 1u << i;
+        return 0u;
+    };
+    const uint32_t tiktok = bit("tiktok");
+    const uint32_t youtube = bit("youtube");
+    CHECK(tiktok && youtube);
+    CHECK(svc("tiktok.com", tiktok) >= 0);
+    CHECK(svc("v16m.tiktokcdn.com", tiktok) >= 0);       // subdomain
+    CHECK(svc("nottiktok.com", tiktok) < 0);             // not a label boundary
+    CHECK(svc("tiktok.com", youtube) < 0);               // other service only
+    CHECK(svc("tiktok.com", 0) < 0);
+    CHECK(svc("rr3---sn-abc.googlevideo.com", youtube | tiktok) >= 0);
+    CHECK(svc("www.google.com", services::kAll) < 0);    // shared Google names stay up
+    CHECK(svc("example.com", services::kAll) < 0);
+    // Ids unique, every service has a domain, domains lower-case without dots at the ends.
+    for (size_t i = 0; i < services::kServices.size(); i++) {
+        const auto& s = services::kServices[i];
+        CHECK(s.domains[0] != nullptr);
+        for (size_t k = i + 1; k < services::kServices.size(); k++) CHECK(std::strcmp(s.id, services::kServices[k].id) != 0);
+        for (const char* d : s.domains) {
+            if (!d) continue;
+            const size_t n = std::strlen(d);
+            CHECK(n > 2 && d[0] != '.' && d[n - 1] != '.');
+            for (size_t c = 0; c < n; c++) CHECK(!(d[c] >= 'A' && d[c] <= 'Z'));
+            CHECK(svc(d, 1u << i) == static_cast<int>(i));
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -742,6 +777,7 @@ int main(int argc, char** argv)
     testCompactFormat();
     testDnsPacket();
     testBypassGuard();
+    testServices();
     testNotifyParse();
     testBackupReader();
     testTxPower();

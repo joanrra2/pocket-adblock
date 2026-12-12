@@ -47,6 +47,7 @@ private:
     DomainFilter filter_{store_, custom_, allow_};
     ClientTable clients_;
     DeviceNames names_;
+    ServiceRules services_;
     QueryLog queryLog_;
     Counters counters_;
     WifiManager wifi_{config_};

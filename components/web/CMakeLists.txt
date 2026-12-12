@@ -1,4 +1,4 @@
-idf_component_register(SRCS "web_server.cpp" "json_writer.cpp"
+idf_component_register(SRCS "web_server.cpp" "json_writer.cpp" "web_services.cpp"
                        INCLUDE_DIRS "include"
                        REQUIRES core blocklist dns stats update net wol led notify esp_http_server
                        PRIV_REQUIRES log esp_system esp_timer mbedtls)
