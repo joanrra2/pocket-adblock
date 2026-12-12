@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "esp_event.h"
@@ -24,7 +25,7 @@ constexpr uint64_t kHealthyAfterUs = 60ULL * 1000 * 1000;
 
 App::App()
     : web_(WebDeps{config_, wifi_, store_, custom_, allow_, filter_, clients_, queryLog_, counters_,
-                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_,
+                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_, known_,
 #if CONFIG_SINKHOLE_NOTIFY
                    &notifier_,
 #else
@@ -60,6 +61,8 @@ void App::start()
     allow_.load();
     clients_.load();
     names_.load();
+    known_.load();
+    known_.setListener(&App::onNewDevice, this);
     queryLog_.begin();
     filter_.setEnabled(s.blocking);
 
@@ -89,6 +92,7 @@ void App::start()
     led_.start(&App::ledState, this);
 
     startHistory();
+    startNewDevices();
     startRollbackGuard();
     ESP_LOGI(TAG, "ready");
 }
@@ -120,6 +124,29 @@ void App::onHostState(void* ctx, const WolHostChange& c)  // NOSONAR C-style lis
     spanText(c.prevFor, span.data(), span.size());
     if (c.online) events::emit(events::Watch, "%s is back online (offline for %s)", c.name, span.data());
     else events::emit(events::Watch, "%s is offline (it was up for %s)", c.name, span.data());
+}
+
+// A device never seen before: MQTT and, when set up, the phone. The DHCP
+// hostname helps tell what it is when this device hands out the addresses.
+void App::onNewDevice(void* ctx, const NewDevice& d)  // NOSONAR C-style listener signature
+{
+    auto* self = static_cast<App*>(ctx);
+    std::array<char, 16> ip{};
+    std::array<char, 18> mac{};
+    std::array<char, 33> host{};
+    const auto* a = reinterpret_cast<const uint8_t*>(&d.ip);  // network order: first octet first
+    snprintf(ip.data(), ip.size(), "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+    snprintf(mac.data(), mac.size(), "%02x:%02x:%02x:%02x:%02x:%02x", d.mac[0], d.mac[1], d.mac[2], d.mac[3], d.mac[4],
+             d.mac[5]);
+    // Only plain names make it into the JSON and the alert.
+    if (!self->dhcp_.hostname(d.mac, host.data(), host.size())) host[0] = '\0';
+    for (char& c : host)
+        if (c && !isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') c = '_';
+    std::array<char, 112> json{};
+    snprintf(json.data(), json.size(), R"({"ip":"%s","mac":"%s","name":"%s"})", ip.data(), mac.data(), host.data());
+    MqttBridge::onNewDevice(&self->mqtt_, json.data());
+    if (host[0]) events::emit(events::NewDevice, "New device on the network: %s (%s, %s)", host.data(), ip.data(), mac.data());
+    else events::emit(events::NewDevice, "New device on the network: %s (%s)", ip.data(), mac.data());
 }
 
 void App::onHostResult(void* ctx, const char* name, const char* result)  // NOSONAR C-style listener signature
@@ -407,6 +434,18 @@ size_t App::hookStats(void* ctx, char* out, size_t cap)
 }
 
 // 24 h graph: sample the counters every 10 minutes.
+// New devices: look at the ARP table every 15 s (it holds ~10 entries, kept
+// for minutes, so a device that uses this DNS shows up in time).
+void App::startNewDevices()
+{
+    esp_timer_create_args_t args{};
+    args.name = "newdev";
+    args.arg = this;
+    args.callback = [](void* arg) { static_cast<App*>(arg)->known_.scan(); };
+    esp_timer_handle_t t = nullptr;
+    if (esp_timer_create(&args, &t) == ESP_OK) esp_timer_start_periodic(t, 15ULL * 1000 * 1000);
+}
+
 void App::startHistory()
 {
     esp_timer_create_args_t args{};

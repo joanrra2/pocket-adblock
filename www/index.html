@@ -160,6 +160,10 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
 
  <section id="devices" hidden>
   <div class="card"><h2>Devices using this resolver</h2><div class="list" id="clients"></div></div>
+  <div class="card"><h2>New devices</h2><p class="mu">A device this one has never seen before raises an alert: on your phone through Notifications (Pro), and on MQTT as <code>&lt;prefix&gt;/new_device</code>.</p>
+   <p class="mu">The first 30 minutes it only learns the devices already at home.</p>
+   <p class="k mt" id="ndstate"></p><div class="list" id="newdevs"></div>
+   <div class="row mt"><button class="btn s" data-a="ndreset">Start over</button></div></div>
  </section>
 
  <section id="wake" hidden>
@@ -307,6 +311,7 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
      <label class="ck"><input type="checkbox" name="ev" value="8"> <span>Failed blocklist updates</span></label>
      <label class="ck"><input type="checkbox" name="ev" value="16"> <span>Wi-Fi back after an outage</span></label>
      <label class="ck"><input type="checkbox" name="ev" value="32"> <span>Watched devices going offline / coming back</span></label>
+     <label class="ck"><input type="checkbox" name="ev" value="64"> <span>A device never seen before joins the network</span></label>
      <label class="ck mt"><input type="checkbox" name="commands" value="1"> <span>Accept commands: help, status, hosts, wake NAME, cancel NAME, pause [minutes], resume</span></label>
      <p class="k" id="ncmdhelp"></p>
      <div class="row mt"><button class="btn p">Save</button><button class="btn" type="button" data-a="ntest">Send test</button></div></form>
@@ -336,6 +341,11 @@ const ES={
 'Activity':'Actividad','queries / min':'consultas / min','collecting…':'recopilando…','last 5 min':'últimos 5 min','Network':'Red','Live queries':'Consultas en directo',
 'Filter by domain or client IP':'Filtrar por dominio o IP del cliente','All':'Todas','Blocked domains':'Dominios bloqueados','Always allowed':'Siempre permitidos','Add':'Añadir',
 'Devices using this resolver':'Dispositivos que usan este resolvedor','Add a computer':'Añadir un ordenador','Name, e.g. office-pc':'Nombre, p. ej. pc-oficina',
+'New devices':'Dispositivos nuevos','A device this one has never seen before raises an alert: on your phone through Notifications (Pro), and on MQTT as':'Un dispositivo que este nunca ha visto antes genera un aviso: en el móvil con Notificaciones (Pro), y en MQTT como',
+'The first 30 minutes it only learns the devices already at home.':'Los primeros 30 minutos solo aprende los dispositivos que ya hay en casa.','Start over':'Empezar de nuevo',
+'Learning the devices at home: {0} so far, {1} left':'Aprendiendo los dispositivos de casa: {0} hasta ahora, quedan {1}','Knows {0} devices':'Conoce {0} dispositivos','No new devices since the last restart':'Ningún dispositivo nuevo desde el último reinicio',
+'new {0} ago':'nuevo hace {0}','Forget every known device and learn again for 30 minutes?':'¿Olvidar todos los dispositivos conocidos y volver a aprender durante 30 minutos?',
+'A device never seen before joins the network':'Un dispositivo nunca visto se conecta a la red',
 'IP (optional, shows online state)':'IP (opcional, muestra si está encendido)','Save':'Guardar',
 'The PC needs wired Ethernet with Wake-on-LAN enabled in BIOS/UEFI and on its network adapter. Wake it, then connect with AnyDesk, RustDesk or RDP.':'El PC necesita Ethernet por cable con Wake-on-LAN activado en la BIOS/UEFI y en su adaptador de red. Enciéndelo y conéctate con AnyDesk, RustDesk o RDP.',
 'Wake from anywhere':'Encender desde cualquier lugar','Publish any message to':'Publica cualquier mensaje en','on your MQTT broker. No open ports needed.':'en tu broker MQTT. No hace falta abrir puertos.',
@@ -607,6 +617,12 @@ async function loadDash(){
  if(feedMode=='blocked')p.set('blocked',1);
  const r=await api('/api/queries?'+p);feed=r.items;feedCap=r.capacity;renderFeed()}
 async function loadLists(){L=await api('/api/lists');renderLists()}
+// New-device alert: what is known, what is new since boot.
+async function loadNewDevs(){
+ const d=await api('/api/newdevices');
+ $('#ndstate').textContent=d.learning?tr('Learning the devices at home: {0} so far, {1} left',d.known,ago(d.learnLeft)):tr('Knows {0} devices',d.known);
+ $('#newdevs').innerHTML=d.recent.length?d.recent.map(x=>`<div><span class="dot"></span><div class="g"><b>${x.ip}</b> <span class="k">${x.mac}</span><br><span class="k">${tr('new {0} ago',ago(x.ago))}</span></div></div>`).join(''):'<div class="mu">'+tr('No new devices since the last restart')+'</div>';
+}
 async function loadClients(){
  const c=await api('/api/clients');c.sort((a,b)=>b.blocked+b.allowed-a.blocked-a.allowed);
  $('#clients').innerHTML=c.length?c.map(x=>{const t=x.blocked+x.allowed||1;return `<div><span class="dot${x.banned?' x':''}"></span>
@@ -1038,7 +1054,7 @@ function renderTop(){
  $('#topd').innerHTML=(TOP[topTab]||[]).map(d=>row(esc(d.name),n(d.count))).join('')||'<p class="k">'+tr('Nothing yet.')+'</p>';
  for(const b of $('#toptabs').children)b.classList.toggle('on',b.dataset.v==topTab);
 }
-const extra={dash:()=>{loadTop().catch(()=>{});loadHistory().catch(()=>{});return loadDash()},lists:loadLists,devices:loadClients,wake:loadWol,system:()=>{loadBoots().catch(()=>{});return loadLog().catch(()=>{})},settings:()=>{}};
+const extra={dash:()=>{loadTop().catch(()=>{});loadHistory().catch(()=>{});return loadDash()},lists:loadLists,devices:()=>{loadNewDevs().catch(()=>{});return loadClients()},wake:loadWol,system:()=>{loadBoots().catch(()=>{});return loadLog().catch(()=>{})},settings:()=>{}};
 async function refresh(){try{S=await api('/api/status');renderStatus(S);await extra[tab]()}catch(e){toast(tr('Device unreachable: {0}',e.message),1)}}
 
 // ---------- actions
@@ -1066,6 +1082,7 @@ const A={
  feedip:v=>{$('#ff').value=v;feedMode='all';location.hash='dash'},
  ltab:v=>{ltab=v;renderLists()},
  rm:v=>act('/api/lists',{action:'remove',list:ltab,domain:v},loadLists),
+ ndreset:()=>confirm(tr('Forget every known device and learn again for 30 minutes?'))&&act('/api/newdevices',{action:'startover'},loadNewDevs),
  ban:(v,el)=>act('/api/ban',{ip:v,banned:el.dataset.b},loadClients),
  nofilter:(v,el)=>act('/api/ban',{ip:v,nofilter:el.dataset.b},loadClients),
  wake:v=>act('/api/wol',{action:'wake',name:v},loadWol),

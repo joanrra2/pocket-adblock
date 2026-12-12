@@ -36,6 +36,8 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   the uplink Wi-Fi isn't set or can't be reached; the uplink is retried forever.
 - **Wake-on-LAN** for your PCs, with online status, plus **remote wake over MQTT**
   (outbound connection only, no port forwarding). Wake a PC, then connect with AnyDesk, RustDesk, RDP and so on.
+- **New-device alert**: a phone notification (Pro) or MQTT message when a device never
+  seen before joins your network.
 - **Static memory**: tasks, stacks and tables are fixed-size members; nothing is allocated after boot.
 
 > Built on the hash-in-flash idea from
@@ -254,6 +256,28 @@ local name above that points at its IP, else the hostname it sent with its DHCP 
 when this device is the network's DHCP server. Fixed DHCP addresses (reservations) stay
 a job for the router: its DHCP server does them, and this one hands out a pool only.
 
+### New devices
+
+*Devices → New devices* remembers every device that has talked to this one and
+raises an alert when one it has never seen before shows up: a visitor's phone, a new
+smart plug, or someone on your Wi-Fi who shouldn't be.
+
+- **Where the alert goes:** your phone through *Notifications* (Pro, "A device never
+  seen before joins the network", on by default), MQTT as `<prefix>/new_device`
+  (`{"ip","mac","name"}`, so Lite builds and Home Assistant get it too), and the card
+  itself, which lists the new devices since the last restart.
+- **Learning first:** the first 30 minutes (after installing, or after **Start over**)
+  it only learns the devices already at home. One that stays quiet during that time
+  raises an alert the first time it shows up.
+- **How it sees them:** by MAC address, from the ARP table every 15 s. That covers
+  every device that uses this DNS or talks to it otherwise. A phone with a private
+  MAC address usually keeps the same one for your network; one set to rotate it is
+  reported again each time it changes.
+- **The name:** when this device is the network's DHCP server, the alert includes the
+  hostname the device sent with its request.
+- Up to 128 devices remembered (the oldest is forgotten when it is full), kept across
+  restarts and in backups.
+
 ### Away from home (Tailscale)
 
 The device can't run Tailscale itself, but your phone and laptop can still use it as
@@ -443,6 +467,7 @@ EMQX Cloud Serverless or HiveMQ Cloud deployment, or your Home Assistant's Mosqu
 | `sinkhole/blocking/set` | you → device | `ON` / `OFF` |
 | `sinkhole/blocking` | device → you | `ON` / `OFF` (retained, on every change) |
 | `sinkhole/stats` | device → you | `{"blocked","allowed","percent","domains","clients","uptime","restart"}` every 60 s |
+| `sinkhole/new_device` | device → you | `{"ip","mac","name"}` when a device never seen before joins (see *New devices*) |
 
 ```bash
 mosquitto_pub -h broker -p 8883 -u user -P pass -t sinkhole/wol/office-pc/set -m wake
@@ -484,7 +509,7 @@ few commands back. Outgoing HTTPS only, nothing to open on the router.
   firmware updates; wake results ("office-pc: online after 41 s"); hosts with
   **Alert me** going offline or coming back; other computers going online or offline
   (off by default); failed blocklist updates; Wi-Fi back after an outage of 2 minutes
-  or more.
+  or more; a device never seen before joining the network (see *New devices*).
 - **Commands** (off until you tick *Accept commands*): `help`, `status`, `hosts`,
   `wake NAME`, `cancel NAME`, `pause [minutes]` (15 by default), `resume`. Telegram's
   `/wake NAME` form works too. Only saved Wake-on-LAN hosts can be woken, and nothing

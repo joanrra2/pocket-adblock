@@ -212,6 +212,8 @@ bool Config::upgradeNotify(const uint8_t* raw, size_t len, NotifySettings& out)
     memcpy(&out, raw, len < sizeof(out) ? len : sizeof(out));
     // Alerts for watched hosts came with version 2: on unless turned off since.
     if (version < 2) out.notifyEvents |= events::Watch;
+    // New-device alerts came with version 3: on, like Watch.
+    if (version < 3) out.notifyEvents |= events::NewDevice;
     out.version = kNotifyVersion;
     out.ntfyServer[sizeof(out.ntfyServer) - 1] = '\0';
     out.ntfyTopic[sizeof(out.ntfyTopic) - 1] = '\0';
