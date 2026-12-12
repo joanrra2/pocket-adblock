@@ -13,6 +13,7 @@
 #include "sinkhole/dot_proxy.hpp"
 #include "sinkhole/perf.hpp"
 #include "sinkhole/power.hpp"
+#include "sinkhole/services.hpp"
 
 namespace sinkhole {
 
@@ -209,6 +210,19 @@ bool DnsServer::onClientPacket(int sock, int flags)
         return true;
     }
     const uint32_t forwardTo = local ? localIp : 0;  // forward rule: that server only
+
+    // Blocked services: the user's explicit choice, so they stay on while
+    // blocking is paused and the allow list doesn't reopen them.
+    if (services_ && !forwardTo) {
+        const uint32_t svc = services_->maskFor(clientIp, noFilter);
+        if (svc && services::match(q.name, q.nameLen, svc) >= 0) {
+            counters_.blocked++;
+            clients_.record(client, true);
+            log_.add(client, q.name, true);
+            reply(from, v6, buf_, dns::buildBlocked(buf_, sizeof(buf_), q));
+            return true;
+        }
+    }
 
     // SafeSearch: search hostnames get the provider's safe endpoint (A only;
     // NODATA for AAAA etc. so clients use it). Stays on while blocking is paused.

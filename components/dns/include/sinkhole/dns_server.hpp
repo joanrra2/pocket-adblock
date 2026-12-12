@@ -17,6 +17,7 @@
 #include "sinkhole/dot_proxy.hpp"
 #include "sinkhole/local_records.hpp"
 #include "sinkhole/safe_search.hpp"
+#include "sinkhole/service_rules.hpp"
 #include "sinkhole/rtos.hpp"
 #include "sinkhole/stats.hpp"
 
@@ -65,6 +66,8 @@ public:
     void setCnameCheck(bool on) { cnameCheck_ = on; }
     // Queries per minute per client before REFUSED (0 = off).
     void setRateLimit(uint16_t perMinute) { rateLimit_ = perMinute; }
+    // Blocked services (Filters tab). Set before start().
+    void setServices(const ServiceRules* s) { services_ = s; }
     uint32_t upstream() const { return upstream_; }
     uint32_t pendingCount() const { return pendingInUse_; }
     bool running() const { return running_; }
@@ -117,6 +120,7 @@ private:
     ClientTable& clients_;
     QueryLog& log_;
     Counters& counters_;
+    const ServiceRules* services_ = nullptr;
 
     int serverSock_ = -1;
     int server6Sock_ = -1;  // IPv6 clients (IPV6_V6ONLY), -1 if unavailable

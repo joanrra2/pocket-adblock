@@ -18,6 +18,8 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   a blocked tracker (`smetrics.ikea.com` → `…2o7.net`) is blocked too, also for cached answers.
 - **Bypass protection**: Firefox's automatic DNS-over-HTTPS and iCloud Private Relay are
   told to stand down; optionally, well-known encrypted-DNS servers are blocked.
+- **Block services with one click**: TikTok, Instagram, YouTube, Roblox, Fortnite and
+  13 more, for every device or for one.
 - **SafeSearch for families** (optional): Google, Bing and YouTube (moderate / strict) are
   forced into safe mode for every device, using each provider's official safe endpoint
   (looked up through the upstream every 6 h, since addresses change). Stays on when
@@ -413,6 +415,26 @@ No reflashing: lists travel separately from the firmware, over the air.
 Your own **Always block** / **Always allow** lists are kept in NVS and are not
 touched by list updates. *Custom URL* works the same way with any SHBL or raw list
 (build one with `tools/build_blocklist.py`); *Upload* puts a file in directly.
+
+### Block services
+
+*Filters → Block services* blocks an app or site with everything it needs (its own
+domains, CDNs and APIs) with one tick: TikTok, Instagram, Facebook, Snapchat, X, Reddit,
+YouTube, Twitch, Kick, Discord, Netflix, Roblox, Fortnite / Epic Games, Minecraft, Steam,
+WhatsApp, Telegram and Pinterest. The domains are built into the firmware
+(`components/dns/include/sinkhole/services.hpp`), so they don't use blocklist space.
+
+- **Every device or one device:** a device gets the services ticked for *Every device*
+  plus its own. A device with **No blocking** only gets its own, so you can leave a
+  parent's phone out of the every-device ones.
+- **Always on:** blocked services stay blocked while blocking is paused, and the *Always
+  allow* list doesn't reopen them; untick the service instead.
+- **Which device:** by IPv4 address, like **Block all**. Clients that ask over IPv6 get
+  the every-device services only.
+- Up to 17 entries (every device and 16 devices), kept across restarts and in backups.
+
+Apps that already have an address cached keep working until it expires (usually
+minutes), and an app that ships its own DNS resolver isn't affected.
 
 ## Status LED
 

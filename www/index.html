@@ -54,6 +54,7 @@ input:focus,select:focus{outline:2px solid color-mix(in srgb,var(--ac) 60%,trans
 label{display:block;font-size:12.5px;color:var(--mu);margin:10px 0 4px}
 .h24{width:100%;height:80px;display:block}.h24 .a{fill:var(--ac);opacity:.55}.h24 .b{fill:var(--bad)}.lg{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 10px}.lg.a{background:var(--ac);opacity:.55}.lg.b{background:var(--bad)}
 label.ck{display:flex;gap:8px;align-items:center;color:var(--tx);font-size:14px}label.ck input{width:auto}
+.svcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px}
 .card h3{font-size:12.5px;font-weight:600;color:var(--mu);text-transform:uppercase;letter-spacing:.05em;margin:16px 0 2px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>input{flex:1 1 170px;width:auto}
 .mt{margin-top:12px}
@@ -156,6 +157,11 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
    <p class="mu mt" id="lhelp"></p>
    <form class="row mt" data-f="adddomain"><label class="sr" for="f-adddomain-domain">Domain</label><input id="f-adddomain-domain" name="domain" placeholder="ads.example.com" autocomplete="off" required><button class="btn p">Add</button></form>
    <div class="chips mt" id="chips"></div></div>
+  <div class="card"><h2>Block services</h2><p class="mu">One click blocks an app or site with everything it needs. Pick Every device, or one device: it gets its own on top of the ones for every device. Stays on while blocking is paused; a device with No blocking only gets its own.</p>
+   <div class="list" id="svcrules"></div>
+   <form data-f="svc" class="mt"><label for="f-svc-ip">Device</label><select id="f-svc-ip" name="ip"></select>
+    <fieldset class="svcs mt" id="svcs" style="border:0;padding:0;margin-inline:0"><legend class="sr">Services</legend></fieldset>
+    <div class="row mt"><button class="btn p">Save</button></div></form></div>
  </section>
 
  <section id="devices" hidden>
@@ -334,7 +340,9 @@ const ES={
 'blocked':'bloqueado','On':'Activo','Pause 5 min':'Pausa 5 min','1 hour':'1 hora','Off':'Desactivado',
 'Queries':'Consultas','Blocked':'Bloqueadas','Answered from cache':'Respondidas desde caché','Domains on blocklist':'Dominios en la lista',
 'Activity':'Actividad','queries / min':'consultas / min','collecting…':'recopilando…','last 5 min':'últimos 5 min','Network':'Red','Live queries':'Consultas en directo',
-'Filter by domain or client IP':'Filtrar por dominio o IP del cliente','All':'Todas','Blocked domains':'Dominios bloqueados','Always allowed':'Siempre permitidos','Add':'Añadir',
+'Filter by domain or client IP':'Filtrar por dominio o IP del cliente',
+'Block services':'Bloquear servicios','One click blocks an app or site with everything it needs. Pick Every device, or one device: it gets its own on top of the ones for every device. Stays on while blocking is paused; a device with No blocking only gets its own.':'Un clic bloquea una app o web con todo lo que necesita. Elige Todos los dispositivos, o uno: recibe los suyos además de los de todos. Sigue activo con el bloqueo en pausa; un dispositivo con Sin bloqueo solo recibe los suyos.',
+'Services':'Servicios','Nothing blocked yet':'Aún no hay nada bloqueado','Every device':'Todos los dispositivos','Device':'Dispositivo','the list is full':'la lista está llena','All':'Todas','Blocked domains':'Dominios bloqueados','Always allowed':'Siempre permitidos','Add':'Añadir',
 'Devices using this resolver':'Dispositivos que usan este resolvedor','Add a computer':'Añadir un ordenador','Name, e.g. office-pc':'Nombre, p. ej. pc-oficina',
 'IP (optional, shows online state)':'IP (opcional, muestra si está encendido)','Save':'Guardar',
 'The PC needs wired Ethernet with Wake-on-LAN enabled in BIOS/UEFI and on its network adapter. Wake it, then connect with AnyDesk, RustDesk or RDP. For RustDesk, turn on its direct IP access and check port 21118: online then means RustDesk is ready.':'El PC necesita Ethernet por cable con Wake-on-LAN activado en la BIOS/UEFI y en su adaptador de red. Enciéndelo y conéctate con AnyDesk, RustDesk o RDP. Con RustDesk, activa su acceso IP directo y comprueba el puerto 21118: encendido significará que RustDesk ya está listo.',
@@ -606,7 +614,28 @@ async function loadDash(){
  if(/^\d+\.\d+\.\d+\.\d+$/.test(f))p.set('ip',f);else if(f)p.set('q',f);
  if(feedMode=='blocked')p.set('blocked',1);
  const r=await api('/api/queries?'+p);feed=r.items;feedCap=r.capacity;renderFeed()}
-async function loadLists(){L=await api('/api/lists');renderLists()}
+async function loadLists(){L=await api('/api/lists');renderLists();loadSvcs().catch(()=>{})}
+// Block services: SV is /api/services, SVC the devices seen. Mask bit i = SV.services[i].
+let SV={services:[],rules:[]},SVC=[],svcDirty=false;  // svcDirty: ticks not saved yet
+const svcRule=ip=>SV.rules.find(r=>r.ip==(ip=='all'?'0.0.0.0':ip));
+const svcWho=ip=>ip=='0.0.0.0'?tr('Every device'):(SVC.find(x=>x.ip==ip)||{}).name||ip;
+const svcNames=m=>SV.services.filter((s,i)=>m>>i&1).map(s=>s.name).join(', ');
+async function loadSvcs(){
+ const f=$('form[data-f="svc"]');
+ const[s,c]=await Promise.all([api('/api/services'),api('/api/clients').catch(()=>[])]);SV=s;SVC=c;
+ $('#svcrules').innerHTML=s.rules.length?s.rules.map(r=>`<div><span class="dot x"></span><div class="g"><b>${esc(svcWho(r.ip))}</b><br><span class="k">${esc(svcNames(r.mask))}</span></div></div>`).join(''):'<div class="mu">'+tr('Nothing blocked yet')+'</div>';
+ const ips=[...new Set([...c.filter(x=>!x.v6).map(x=>x.ip),...s.rules.map(r=>r.ip).filter(ip=>ip!='0.0.0.0')])];
+ const sel=f.ip,keep=sel.value||'all';
+ sel.innerHTML=`<option value="all">${tr('Every device')}</option>`+ips.map(ip=>{const nm=(c.find(x=>x.ip==ip)||{}).name;return `<option value="${ip}">${esc(nm?nm+' ('+ip+')':ip)}</option>`}).join('');
+ sel.value=ips.includes(keep)?keep:'all';
+ if(!svcDirty)svcMarks();  // the page refreshes every few seconds: keep unsaved ticks
+}
+function svcMarks(){
+ const m=(svcRule($('#f-svc-ip').value)||{mask:0}).mask;
+ $('#svcs').innerHTML='<legend class="sr">'+tr('Services')+'</legend>'+SV.services.map((s,i)=>`<label class="ck"><input type="checkbox" name="s" value="${i}"${m>>i&1?' checked':''}> <span>${esc(s.name)}</span></label>`).join('');
+}
+$('#f-svc-ip').addEventListener('change',()=>{svcDirty=false;svcMarks()});
+$('#svcs').addEventListener('change',()=>{svcDirty=true});
 async function loadClients(){
  const c=await api('/api/clients');c.sort((a,b)=>b.blocked+b.allowed-a.blocked-a.allowed);
  $('#clients').innerHTML=c.length?c.map(x=>{const t=x.blocked+x.allowed||1;return `<div><span class="dot${x.banned?' x':''}"></span>
@@ -1121,6 +1150,7 @@ const F={
   const x={action:'save',server:d.server,topic:d.topic,token:d.token,tgToken:d.tgToken,tgChat:d.tgChat,events,commands:d.commands?1:0,clearNtfyToken:d.clearNtfyToken?1:0,clearTgToken:d.clearTgToken?1:0};
   act('/api/notify',x,()=>{f.clearNtfyToken.checked=false;f.clearTgToken.checked=false;loadNotify().catch(()=>{})});
  },
+ svc:(d,f)=>{let mask=0;for(const c of f.querySelectorAll('[name=s]:checked'))mask+=2**c.value;act('/api/services',{ip:d.ip,mask},()=>{svcDirty=false;loadSvcs()})},
  adddomain:(d,f)=>act('/api/lists',{action:'add',list:ltab,domain:d.domain},()=>{f.reset();loadLists()}),
  woladd:(d,f)=>{const{wait,alert,...x}=d;act('/api/wol',{action:'add',...x,alert:alert?1:0,timeout:wait?wait*60:''},()=>{f.reset();loadWol()})},
  wifi:d=>act('/api/settings',{section:'wifi',...d}),

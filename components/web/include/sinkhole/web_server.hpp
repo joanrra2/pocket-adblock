@@ -53,6 +53,7 @@ struct WebDeps {  // NOSONAR the services the web UI uses, passed in one place
     History& history;
     LanDhcp& dhcp;
     DeviceNames& names;
+    ServiceRules& services;
     Notifier* notifier;  // nullptr without CONFIG_SINKHOLE_NOTIFY
     void (*applyUpstream)(void* ctx);
     void* appCtx;
@@ -102,6 +103,8 @@ private:
     esp_err_t postRecords(httpd_req_t* req);
     esp_err_t postBlocking(httpd_req_t* req);
     esp_err_t postBan(httpd_req_t* req);
+    esp_err_t getServices(httpd_req_t* req);
+    esp_err_t postServices(httpd_req_t* req);
     esp_err_t getSettings(httpd_req_t* req);
     esp_err_t postSettings(httpd_req_t* req);
     esp_err_t postWifi(httpd_req_t* req);
