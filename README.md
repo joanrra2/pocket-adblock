@@ -38,6 +38,7 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   the uplink Wi-Fi isn't set or can't be reached; the uplink is retried forever.
 - **Wake-on-LAN** for your PCs, with online status, plus **remote wake over MQTT**
   (outbound connection only, no port forwarding). Wake a PC, then connect with AnyDesk, RustDesk, RDP and so on.
+  **Scheduled wake** turns a PC on by itself on the days and at the time you pick.
 - **Static memory**: tasks, stacks and tables are fixed-size members; nothing is allocated after boot.
 
 > Built on the hash-in-flash idea from
@@ -477,6 +478,19 @@ its own broker login and type its password in the app.
 
 Step by step, from creating a free EMQX Cloud broker to the first wake, with a
 two-minute video: [Pocket Wake setup guide](https://github.com/joanrra2/pocket-wake/blob/main/docs/SETUP.md).
+
+### Scheduled wake
+
+*Wake → Scheduled wake* wakes a host on the days and at the time you pick ("the office
+PC on weekdays at 07:45"), the same way as pressing **Wake**: it checks first, sends the
+magic packet and waits for the host to come online, and the result shows on its card.
+
+- **Time:** local time from NTP, in the time zone set under *Devices → Schedules*.
+  Nothing wakes until the clock is set.
+- **Missed wakes:** a wake still fires up to 3 minutes late (after a restart, say), and
+  once per day at most.
+- **Which hosts:** only hosts with a MAC address. Removing a host removes its wakes.
+- Up to 16 wakes, kept across restarts and included in backups.
 
 ### Home Assistant
 

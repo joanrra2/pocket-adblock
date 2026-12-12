@@ -177,6 +177,11 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
     <label class="ck"><input type="checkbox" name="alert" value="1"> <span>Alert me when it goes offline or comes back (needs the IP)</span></label></form>
    <p class="mu mt">Without a MAC it is only watched: handy for a NAS, a printer, a camera or a server. Alerts reach your phone through Notifications (Pro) or MQTT.</p>
    <p class="mu mt">The PC needs wired Ethernet with Wake-on-LAN enabled in BIOS/UEFI and on its network adapter. Wake it, then connect with AnyDesk, RustDesk or RDP.</p></div>
+  <div class="card"><h2>Scheduled wake</h2><p class="mu">Wakes a computer on the days and at the time you pick, as if you pressed Wake. Uses the time zone set in <a href="#devices">Devices → Schedules</a>.</p>
+   <div class="list" id="wakes"></div>
+   <form data-f="wakeadd" class="mt"><label for="f-wakeadd-name">Computer</label><select id="f-wakeadd-name" name="name" required></select>
+    <fieldset class="row mt" style="border:0;padding:0;margin-inline:0"><legend class="sr">Days</legend><label class="ck"><input type="checkbox" name="d" value="1" checked> <span>Mon</span></label><label class="ck"><input type="checkbox" name="d" value="2" checked> <span>Tue</span></label><label class="ck"><input type="checkbox" name="d" value="4" checked> <span>Wed</span></label><label class="ck"><input type="checkbox" name="d" value="8" checked> <span>Thu</span></label><label class="ck"><input type="checkbox" name="d" value="16" checked> <span>Fri</span></label><label class="ck"><input type="checkbox" name="d" value="32"> <span>Sat</span></label><label class="ck"><input type="checkbox" name="d" value="64"> <span>Sun</span></label></fieldset>
+    <div class="row mt"><label for="f-wakeadd-at">At</label><input id="f-wakeadd-at" name="at" type="time" value="08:00" required style="flex:0 0 auto"><button class="btn">Add</button></div></form></div>
   <div class="card"><h2>Wake from anywhere</h2><p class="mu">Publish any message to <code id="mtopic">sinkhole/wol/&lt;name&gt;/set</code> on your MQTT broker. No open ports needed. <span id="mstate"></span></p></div>
   <div class="card"><h2>Phone app</h2>
    <p class="mu" id="qrnone" hidden>Set up a broker in <a href="#settings">Settings</a> first, then scan the code shown here.</p>
@@ -372,7 +377,11 @@ const ES={
 'With a backup, each query goes to both at once and the first answer wins: no waiting when one is down or slow. Both providers then see your queries.':'Con respaldo, cada consulta va a ambos a la vez y gana la primera respuesta: sin esperas si uno falla o va lento. Ambos proveedores verán tus consultas.',
 'Ads still showing on some devices?':'¿Siguen saliendo anuncios en algunos dispositivos?','Devices also get DNS servers over':'Los dispositivos también reciben servidores DNS por',
 'from the router, and use them instead of this one. In the router, turn off IPv6 DNS advertisement (RDNSS/DHCPv6) or point it at this device. Also switch off "Secure DNS" / "DNS over HTTPS" in browsers, which bypasses every local DNS server.':'del router y los usan en lugar de este. En el router, desactiva el anuncio de DNS IPv6 (RDNSS/DHCPv6) o apúntalo a este dispositivo. Desactiva también el "DNS seguro" / "DNS sobre HTTPS" de los navegadores, que se salta cualquier DNS local.',
-'Remote wake (MQTT)':'Encendido remoto (MQTT)','Phone app':'App del móvil','first, then scan the code shown here.':'primero y luego escanea el código que aparecerá aquí.','Scan this with Pocket Wake to fill in the broker address, port and topic prefix. Android app: Broker settings → Scan. iPhone: point the Camera at it to open the web app.':'Escanéalo con Pocket Wake para rellenar la dirección del broker, el puerto y el prefijo de tema. App de Android: Ajustes del broker → Escanear. iPhone: apunta la Cámara para abrir la app web.','The code never contains a password. Give the phone its own broker login, then type its password in the app.':'El código nunca incluye una contraseña. Dale al móvil su propio usuario del broker y escribe su contraseña en la app.',"Phone's broker user (optional)":'Usuario del broker del móvil (opcional)','e.g. phone':'p. ej. movil','Web app port (WebSocket over TLS)':'Puerto de la app web (WebSocket con TLS)','WebSocket path':'Ruta WebSocket','Copy link':'Copiar enlace','Open the web app':'Abrir la app web','Copy this link':'Copia este enlace','Link copied':'Enlace copiado','This device also answers DNS over IPv6, at the addresses shown under Network on the overview.':'Este dispositivo también responde DNS por IPv6, en las direcciones que aparecen en Red, en el resumen.','Broker URI':'URI del broker','User':'Usuario','Password (empty = keep)':'Contraseña (vacío = mantener)','Topic prefix':'Prefijo de tema',
+'Remote wake (MQTT)':'Encendido remoto (MQTT)',
+'Scheduled wake':'Encendido programado','Wakes a computer on the days and at the time you pick, as if you pressed Wake. Uses the time zone set in':'Enciende un ordenador los días y a la hora que elijas, como si pulsaras Encender. Usa la zona horaria de',
+'Devices → Schedules':'Dispositivos → Horarios','Computer':'Ordenador','At':'A las','No scheduled wakes yet':'Aún no hay encendidos programados','Remove this scheduled wake?':'¿Quitar este encendido programado?',
+"Waits for the device to know the time":'Espera a que el dispositivo sepa la hora','Add a computer with a MAC address first':'Primero añade un ordenador con dirección MAC',
+'unknown host':'equipo desconocido','this host has no MAC address to wake':'este equipo no tiene dirección MAC para encenderlo','Phone app':'App del móvil','first, then scan the code shown here.':'primero y luego escanea el código que aparecerá aquí.','Scan this with Pocket Wake to fill in the broker address, port and topic prefix. Android app: Broker settings → Scan. iPhone: point the Camera at it to open the web app.':'Escanéalo con Pocket Wake para rellenar la dirección del broker, el puerto y el prefijo de tema. App de Android: Ajustes del broker → Escanear. iPhone: apunta la Cámara para abrir la app web.','The code never contains a password. Give the phone its own broker login, then type its password in the app.':'El código nunca incluye una contraseña. Dale al móvil su propio usuario del broker y escribe su contraseña en la app.',"Phone's broker user (optional)":'Usuario del broker del móvil (opcional)','e.g. phone':'p. ej. movil','Web app port (WebSocket over TLS)':'Puerto de la app web (WebSocket con TLS)','WebSocket path':'Ruta WebSocket','Copy link':'Copiar enlace','Open the web app':'Abrir la app web','Copy this link':'Copia este enlace','Link copied':'Enlace copiado','This device also answers DNS over IPv6, at the addresses shown under Network on the overview.':'Este dispositivo también responde DNS por IPv6, en las direcciones que aparecen en Red, en el resumen.','Broker URI':'URI del broker','User':'Usuario','Password (empty = keep)':'Contraseña (vacío = mantener)','Topic prefix':'Prefijo de tema',
 'applies after restart':'se aplica tras reiniciar','Admin login':'Acceso de administrador','New password (8+ characters)':'Nueva contraseña (8+ caracteres)','Change':'Cambiar',
 'Device name':'Nombre del dispositivo','Hostname':'Nombre de host','Wake-on-LAN':'Wake-on-LAN',
 // dynamic text
@@ -738,6 +747,16 @@ async function loadWol(){
   ${x.result&&!x.watch&&!x.waking&&x.resultAgo>=0?'<div class="k mt">'+tr(x.result.replace(/\d+/,'{0}'),(x.result.match(/\d+/)||[''])[0])+' · '+tr('{0} ago',ago(x.resultAgo))+'</div>':''}
   <div class="row mt">${wakeButton(x)}<button class="btn s" data-a="woledit" data-v="${esc(x.name)}">${tr('Edit')}</button><button class="btn s d" data-a="wolrm" data-v="${esc(x.name)}">${tr('Remove')}</button>
   ${x.wokeAgo>=0?'<span class="k">'+tr('woken {0} ago',ago(x.wokeAgo))+'</span>':''}</div></div>`).join(''):'<div class="card mu">'+tr('No computers yet. Add one below.')+'</div>';
+}
+// Scheduled wakes: same day mask and clock as device schedules.
+async function loadWakes(){
+ const w=await api('/api/waketimes');
+ $('#wakes').innerHTML=(w.times.length?w.times.map((x,i)=>`<div><span class="dot off"></span><div class="g"><b>${esc(x.name)}</b><br><span class="k">${daysText(x.days)} · ${hm(x.at)}</span></div>`+
+  `<span class="acts"><button class="btn s d" data-a="wakerm" data-v="${i}">${tr('Remove')}</button></span></div>`).join(''):'<div class="mu">'+tr('No scheduled wakes yet')+'</div>')+
+  (w.known?'':'<div class="k">'+tr('Waits for the device to know the time')+'</div>');
+ const sel=$('#f-wakeadd-name'),keep=sel.value,names=WOL.filter(x=>!x.watch).map(x=>x.name);
+ sel.innerHTML=names.length?names.map(nm=>`<option value="${esc(nm)}">${esc(nm)}</option>`).join(''):`<option value="">${tr('Add a computer with a MAC address first')}</option>`;
+ if(names.includes(keep))sel.value=keep;
 }
 // Phone app setup code: a link to the Pocket Wake web app with the broker settings (never a password).
 // QR code, byte mode, error correction M. Follows the structure of Project Nayuki's QR Code generator (MIT).
@@ -1109,7 +1128,7 @@ function renderTop(){
  $('#topd').innerHTML=(TOP[topTab]||[]).map(d=>row(esc(d.name),n(d.count))).join('')||'<p class="k">'+tr('Nothing yet.')+'</p>';
  for(const b of $('#toptabs').children)b.classList.toggle('on',b.dataset.v==topTab);
 }
-const extra={dash:()=>{loadTop().catch(()=>{});loadHistory().catch(()=>{});return loadDash()},lists:loadLists,devices:()=>loadClients().then(()=>loadScheds()),wake:loadWol,system:()=>{loadBoots().catch(()=>{});return loadLog().catch(()=>{})},settings:()=>{}};
+const extra={dash:()=>{loadTop().catch(()=>{});loadHistory().catch(()=>{});return loadDash()},lists:loadLists,devices:()=>loadClients().then(()=>loadScheds()),wake:()=>loadWol().then(()=>loadWakes()),system:()=>{loadBoots().catch(()=>{});return loadLog().catch(()=>{})},settings:()=>{}};
 async function refresh(){try{S=await api('/api/status');renderStatus(S);await extra[tab]()}catch(e){toast(tr('Device unreachable: {0}',e.message),1)}}
 
 // ---------- actions
@@ -1138,6 +1157,7 @@ const A={
  ltab:v=>{ltab=v;renderLists()},
  rm:v=>act('/api/lists',{action:'remove',list:ltab,domain:v},loadLists),
  ban:(v,el)=>act('/api/ban',{ip:v,banned:el.dataset.b},loadClients),
+ wakerm:v=>confirm(tr('Remove this scheduled wake?'))&&act('/api/waketimes',{action:'remove',i:v},loadWakes),
  schedrm:v=>confirm(tr('Remove this schedule?'))&&act('/api/schedules',{action:'remove',i:v},loadScheds),
  nofilter:(v,el)=>act('/api/ban',{ip:v,nofilter:el.dataset.b},loadClients),
  wake:v=>act('/api/wol',{action:'wake',name:v},loadWol),
@@ -1194,6 +1214,7 @@ const F={
   act('/api/notify',x,()=>{f.clearNtfyToken.checked=false;f.clearTgToken.checked=false;loadNotify().catch(()=>{})});
  },
  schedadd:(d,f)=>{let days=0;for(const c of f.querySelectorAll('[name=d]:checked'))days+= +c.value;act('/api/schedules',{action:'add',ip:d.ip,days,from:mins(d.from),to:mins(d.to)},loadScheds)},
+ wakeadd:(d,f)=>{let days=0;for(const c of f.querySelectorAll('[name=d]:checked'))days+= +c.value;act('/api/waketimes',{action:'add',name:d.name,days,at:mins(d.at)},loadWakes)},
  tz:d=>act('/api/schedules',{action:'tz',tz:d.tz.trim()},()=>{loadScheds.tzDone=false;loadScheds()}),
  adddomain:(d,f)=>act('/api/lists',{action:'add',list:ltab,domain:d.domain},()=>{f.reset();loadLists()}),
  woladd:(d,f)=>{const{wait,alert,...x}=d;act('/api/wol',{action:'add',...x,alert:alert?1:0,timeout:wait?wait*60:''},()=>{f.reset();loadWol()})},

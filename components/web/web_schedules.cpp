@@ -1,4 +1,5 @@
-// Device schedules and the time zone they run on (Devices tab).
+// Device schedules and the time zone they run on (Devices tab), and scheduled
+// wakes (Wake tab), which run on the same clock.
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -110,6 +111,59 @@ esp_err_t WebServer::addSchedule(httpd_req_t* req, const char* form)
         return sendError(req, "400 Bad Request", "to is required");
     r.to = static_cast<uint16_t>(v);
     const esp_err_t err = d_.schedules.add(r);
+    if (err == ESP_ERR_NO_MEM) return sendError(req, "409 Conflict", "the list is full");
+    return err == ESP_OK ? sendOk(req) : sendNotSaved(req);
+}
+
+esp_err_t WebServer::getWakeTimes(httpd_req_t* req)
+{
+    std::array<WakeTime, WakeTimes::kMax> times{};
+    const size_t n = d_.wol.wakeTimes().list(times.data(), times.size());
+    JsonWriter j(req);
+    j.beginObject().boolean("known", BootLog::timeKnown()).num("max", WakeTimes::kMax).beginArray("times");
+    for (size_t i = 0; i < n; i++)
+        j.beginObject().str("name", times[i].name).num("days", times[i].days).num("at", times[i].at).endObject();
+    j.endArray().endObject();
+    return j.finish();
+}
+
+// action=add (name, days, at) | remove (i).
+esp_err_t WebServer::postWakeTimes(httpd_req_t* req)
+{
+    std::array<char, kScheduleForm> form{};
+    std::array<char, 12> action{};
+    std::array<char, 8> num{};
+    unsigned long v = 0;
+    if (readForm(req, form.data(), form.size()) < 0 || !field(form.data(), "action", action.data(), action.size()))
+        return sendError(req, "400 Bad Request", "action is required");
+    WakeTimes& times = d_.wol.wakeTimes();
+    if (strcmp(action.data(), "remove") == 0) {
+        if (!field(form.data(), "i", num.data(), num.size()) || !parseNumber(num.data(), WakeTimes::kMax, v))
+            return sendError(req, "400 Bad Request", "i is required");
+        const esp_err_t err = times.remove(v);
+        if (err == ESP_ERR_NOT_FOUND) return sendError(req, "404 Not Found", "not in the list");
+        return err == ESP_OK ? sendOk(req) : sendNotSaved(req);
+    }
+    if (strcmp(action.data(), "add") != 0) return sendError(req, "400 Bad Request", "unknown action");
+    WakeTime w{};
+    if (!field(form.data(), "name", w.name, sizeof(w.name)) || !w.name[0])
+        return sendError(req, "400 Bad Request", "name is required");
+    bool known = false;
+    bool wakeable = false;
+    d_.wol.forEachHost([&w, &known, &wakeable](const WolHost& h) {
+        if (strncmp(h.name, w.name, sizeof(w.name)) != 0) return;
+        known = true;
+        wakeable = !watchOnly(h);
+    });
+    if (!known) return sendError(req, "404 Not Found", "unknown host");
+    if (!wakeable) return sendError(req, "400 Bad Request", "this host has no MAC address to wake");
+    if (!field(form.data(), "days", num.data(), num.size()) || !parseNumber(num.data(), waketime::kAllDays, v) || !v)
+        return sendError(req, "400 Bad Request", "pick at least one day");
+    w.days = static_cast<uint8_t>(v);
+    if (!field(form.data(), "at", num.data(), num.size()) || !parseNumber(num.data(), waketime::kMinutesPerDay - 1, v))
+        return sendError(req, "400 Bad Request", "at is required");
+    w.at = static_cast<uint16_t>(v);
+    const esp_err_t err = times.add(w);
     if (err == ESP_ERR_NO_MEM) return sendError(req, "409 Conflict", "the list is full");
     return err == ESP_OK ? sendOk(req) : sendNotSaved(req);
 }

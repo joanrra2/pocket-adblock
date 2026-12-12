@@ -107,6 +107,8 @@ private:
     esp_err_t getSchedules(httpd_req_t* req);
     esp_err_t postSchedules(httpd_req_t* req);
     esp_err_t addSchedule(httpd_req_t* req, const char* form);
+    esp_err_t getWakeTimes(httpd_req_t* req);
+    esp_err_t postWakeTimes(httpd_req_t* req);
     esp_err_t getSettings(httpd_req_t* req);
     esp_err_t postSettings(httpd_req_t* req);
     esp_err_t postWifi(httpd_req_t* req);

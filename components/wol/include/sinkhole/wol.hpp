@@ -13,6 +13,7 @@
 #include "sdkconfig.h"
 #include "sinkhole/config.hpp"
 #include "sinkhole/rtos.hpp"
+#include "sinkhole/wake_times.hpp"
 #include "sinkhole/wifi_manager.hpp"
 
 namespace sinkhole {
@@ -130,6 +131,9 @@ public:
     using RemovedListener = void (*)(void* ctx, const char* name);  // NOSONAR C-style callback like Listener, no heap
     void setRemovedListener(RemovedListener fn, void* ctx) { removedListener_ = fn; removedCtx_ = ctx; }  // NOSONAR C-style callback, no heap
 
+    // Scheduled wakes, run by this service's task.
+    WakeTimes& wakeTimes() { return times_; }
+
 private:
     static void taskEntry(void* arg);
     void run();
@@ -143,6 +147,7 @@ private:
     bool updateStateLocked(int j, bool up, uint32_t now, WolHostChange& change);
     void updateWakeLocked(int j, bool up, uint32_t now, uint32_t since);
     void reportResults();  // outside the lock
+    void runWakeTimes();   // wakes the hosts whose scheduled time has come
     esp_err_t saveLocked();
     void migrateOldHostsLocked();
     int findLocked(const char* name);
@@ -158,6 +163,7 @@ private:
     void* resultCtx_ = nullptr;  // NOSONAR context for the C-style callback
     RemovedListener removedListener_ = nullptr;
     void* removedCtx_ = nullptr;  // NOSONAR context for the C-style callback
+    WakeTimes times_;
 #if CONFIG_SINKHOLE_NOTIFY
     // A state change also formats a notification on this task: measured 896
     // bytes left of 3072 on an S3 Pro. Lite builds don't, and keep the RAM.

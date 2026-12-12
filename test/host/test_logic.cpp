@@ -1,7 +1,8 @@
 // Host unit tests for the platform-independent parts (hash table, DNS packet
 // handling). No ESP-IDF needed, run from the repo root:
 //   g++ -std=c++20 -Icomponents/blocklist/include -Icomponents/dns/include -Icomponents/notify/include
-//       -Icomponents/web/include -Icomponents/core/include -Icomponents/stats/include test/host/test_logic.cpp -o test_logic
+//       -Icomponents/web/include -Icomponents/core/include -Icomponents/stats/include -Icomponents/wol/include
+//       test/host/test_logic.cpp -o test_logic
 //   ./test_logic [LIST.bin DOMAINS.txt]
 // With a list built by tools/build_blocklist.py and its source domains, it also
 // checks that every domain is blocked (directly or through a listed parent) and
@@ -25,6 +26,7 @@
 #include "sinkhole/safe_search.hpp"
 #include "sinkhole/schedule_rule.hpp"
 #include "sinkhole/top_n.hpp"
+#include "sinkhole/wake_time.hpp"
 #include "sinkhole/tx_power.hpp"
 
 using namespace sinkhole;
@@ -782,6 +784,40 @@ static void testSchedules()
     CHECK(sched::mondayFirst(0) == kSun && sched::mondayFirst(1) == kMon && sched::mondayFirst(6) == kSat);
 }
 
+static void testWakeTimes()
+{
+    WakeTime w{};
+    std::strcpy(w.name, "office-pc");
+    w.days = 0x1f;  // weekdays
+    w.at = 8 * 60;
+    CHECK(waketime::valid(w));
+    CHECK(waketime::due(w, 0, 480));               // Monday 08:00
+    CHECK(waketime::due(w, 4, 482));               // Friday 08:02: still in the window
+    CHECK(!waketime::due(w, 4, 483));              // 08:03: missed
+    CHECK(!waketime::due(w, 0, 479));              // 07:59
+    CHECK(!waketime::due(w, 5, 480));              // Saturday
+    WakeTime late = w;
+    late.at = 1439;
+    CHECK(waketime::due(late, 0, 1439));
+    CHECK(!waketime::due(late, 1, 0));             // never past midnight
+    CHECK(waketime::stamp(126, 10, 480) != waketime::stamp(126, 11, 480));  // one per day
+    CHECK(waketime::stamp(125, 365, 480) != waketime::stamp(126, 0, 480));
+    WakeTime bad = w;
+    bad.days = 0;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.days = 0x80;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.at = 1440;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.name[0] = '\0';
+    CHECK(!waketime::valid(bad));
+    std::memset(bad.name, 'a', sizeof(bad.name));  // no terminator
+    CHECK(!waketime::valid(bad));
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -797,6 +833,7 @@ int main(int argc, char** argv)
     testTxPower();
     testTopN();
     testSchedules();
+    testWakeTimes();
     std::printf(failures ? "%d FAILED\n" : "all host tests passed\n", failures);
     return failures ? 1 : 0;
 }
