@@ -160,6 +160,14 @@ code{background:var(--s2);padding:1px 6px;border-radius:6px;font-size:12.5px}
 
  <section id="devices" hidden>
   <div class="card"><h2>Devices using this resolver</h2><div class="list" id="clients"></div></div>
+  <div class="card"><h2>Schedules</h2><p class="mu">No Internet on the days and hours you pick: every name the device looks up is blocked, even with its own No blocking rule or with blocking paused. Nothing is blocked while the device doesn't know the time yet.</p>
+   <div class="list" id="scheds"></div>
+   <form data-f="schedadd" class="mt"><label for="f-schedadd-ip">Device</label><select id="f-schedadd-ip" name="ip"></select>
+    <fieldset class="row mt" style="border:0;padding:0;margin-inline:0"><legend class="sr">Days</legend><label class="ck"><input type="checkbox" name="d" value="1" checked> <span>Mon</span></label><label class="ck"><input type="checkbox" name="d" value="2" checked> <span>Tue</span></label><label class="ck"><input type="checkbox" name="d" value="4" checked> <span>Wed</span></label><label class="ck"><input type="checkbox" name="d" value="8" checked> <span>Thu</span></label><label class="ck"><input type="checkbox" name="d" value="16" checked> <span>Fri</span></label><label class="ck"><input type="checkbox" name="d" value="32" checked> <span>Sat</span></label><label class="ck"><input type="checkbox" name="d" value="64" checked> <span>Sun</span></label></fieldset>
+    <div class="row mt"><label for="f-schedadd-from">From</label><input id="f-schedadd-from" name="from" type="time" value="22:00" required style="flex:0 0 auto"><label for="f-schedadd-to">to</label><input id="f-schedadd-to" name="to" type="time" value="07:00" required style="flex:0 0 auto"><button class="btn">Add</button></div></form>
+   <form data-f="tz" class="mt"><label for="f-tz-zone">Time zone <span class="mu" id="tznow"></span></label><select id="f-tz-zone" name="zone"></select>
+    <div class="row mt"><label class="sr" for="f-tz-tz">Time zone rule (POSIX)</label><input id="f-tz-tz" name="tz" placeholder="e.g. CET-1CEST,M3.5.0,M10.5.0/3" maxlength="47" autocomplete="off"><button class="btn">Save</button></div></form>
+  </div>
  </section>
 
  <section id="wake" hidden>
@@ -395,6 +403,13 @@ const ES={
 'Remove {0}?':'¿Quitar {0}?','Restart the device now?':'¿Reiniciar el dispositivo ahora?','Forget this Wi-Fi? The setup access point will turn on.':'¿Olvidar esta Wi-Fi? Se encenderá el punto de acceso de configuración.',
 'Switch the device to {0}? You will need to open it at that address.':'¿Cambiar el dispositivo a {0}? Tendrás que abrirlo en esa dirección.',
 'Open network: no password needed':'Red abierta: no necesita contraseña','Saved':'Guardado','Device unreachable: {0}':'Dispositivo inaccesible: {0}',
+'Schedules':'Horarios',"No Internet on the days and hours you pick: every name the device looks up is blocked, even with its own No blocking rule or with blocking paused. Nothing is blocked while the device doesn't know the time yet.":'Sin Internet los días y horas que elijas: se bloquea todo lo que consulte el dispositivo, aunque tenga su regla Sin bloqueo o el bloqueo esté en pausa. No se bloquea nada mientras el dispositivo aún no sabe la hora.',
+'Device':'Dispositivo','Days':'Días','Every device':'Todos los dispositivos','Mon':'lun','Tue':'mar','Wed':'mié','Thu':'jue','Fri':'vie','Sat':'sáb','Sun':'dom','From':'De','to':'a',
+'Time zone':'Zona horaria','Time zone rule (POSIX)':'Regla de zona horaria (POSIX)','blocked now':'bloqueado ahora','all day':'todo el día','Every day':'Todos los días','Weekdays':'Entre semana','Weekends':'Fines de semana',
+'No schedules yet':'Aún no hay horarios','Remove this schedule?':'¿Quitar este horario?','device time: {0} {1}':'hora del dispositivo: {0} {1}',"the device doesn't know the time yet":'el dispositivo aún no sabe la hora',
+'Other: type a POSIX rule below':'Otra: escribe una regla POSIX abajo','London, Lisbon, Canary Islands':'Londres, Lisboa, Canarias','Madrid, Paris, Berlin, Rome':'Madrid, París, Berlín, Roma','Athens, Helsinki, Kyiv':'Atenas, Helsinki, Kiev',
+'Moscow, Istanbul':'Moscú, Estambul','Beijing, Singapore, Perth':'Pekín, Singapur, Perth','Tokyo, Seoul':'Tokio, Seúl','New York, Toronto':'Nueva York, Toronto','Mexico City':'Ciudad de México','Los Angeles, Vancouver':'Los Ángeles, Vancouver',
+'pick at least one day':'elige al menos un día','not a valid time zone':'zona horaria no válida','the list is full':'la lista está llena',
 // messages from the device
 'connecting to the new network':'conectando a la nueva red','reconnecting':'reconectando','download started':'descarga iniciada','magic packet sent':'paquete mágico enviado',
 'rebooting':'reiniciando','firmware accepted, rebooting':'firmware aceptado, reiniciando','saved; reboot to apply':'guardado; reinicia para aplicar',
@@ -607,8 +622,9 @@ async function loadDash(){
  if(feedMode=='blocked')p.set('blocked',1);
  const r=await api('/api/queries?'+p);feed=r.items;feedCap=r.capacity;renderFeed()}
 async function loadLists(){L=await api('/api/lists');renderLists()}
+let CL=[];
 async function loadClients(){
- const c=await api('/api/clients');c.sort((a,b)=>b.blocked+b.allowed-a.blocked-a.allowed);
+ const c=CL=await api('/api/clients');c.sort((a,b)=>b.blocked+b.allowed-a.blocked-a.allowed);
  $('#clients').innerHTML=c.length?c.map(x=>{const t=x.blocked+x.allowed||1;return `<div><span class="dot${x.banned?' x':''}"></span>
   <div class="g"><b>${esc(x.name||x.ip)}</b> ${x.name?`<span class="k">${x.ip}</span> `:''}<span class="k">${x.mac}</span>${x.noFilter?' <span class="k ok">'+tr('no blocking')+'</span>':''}<div class="bar" style="margin-top:6px;max-width:320px"><i style="width:${x.blocked/t*100}%"></i><u style="width:${x.allowed/t*100}%"></u></div>
   <span class="k">${tr('{0} blocked · {1} allowed · seen {2} ago',n(x.blocked),n(x.allowed),ago(x.seenAgo))}</span></div>
@@ -622,6 +638,61 @@ function clientButtons(x){
   `<button class="btn s" data-a="nofilter" data-v="${x.ip}" data-b="${x.noFilter?0:1}">${filter}</button>`+
   `<button class="btn s${x.banned?'':' d'}" data-a="ban" data-v="${x.ip}" data-b="${x.banned?0:1}">${ban}</button>`;
 }
+// Device schedules. Days are a bit mask, Monday first (bit 0).
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+// Time zones offered: label, POSIX rule the device runs, IANA names browsers report.
+const TZS=[['UTC','UTC0','UTC Etc/UTC'],
+ ['London, Lisbon, Canary Islands','GMT0BST,M3.5.0/1,M10.5.0','Europe/London Europe/Lisbon Europe/Dublin Atlantic/Canary Atlantic/Madeira'],
+ ['Madrid, Paris, Berlin, Rome','CET-1CEST,M3.5.0,M10.5.0/3','Europe/Madrid Europe/Paris Europe/Berlin Europe/Rome Europe/Amsterdam Europe/Brussels Europe/Vienna Europe/Zurich Europe/Stockholm Europe/Oslo Europe/Copenhagen Europe/Warsaw Europe/Prague Europe/Budapest Europe/Andorra Europe/Luxembourg Europe/Monaco Europe/Belgrade Europe/Zagreb Europe/Ljubljana Europe/Bratislava Africa/Ceuta'],
+ ['Athens, Helsinki, Kyiv','EET-2EEST,M3.5.0/3,M10.5.0/4','Europe/Athens Europe/Helsinki Europe/Kyiv Europe/Kiev Europe/Bucharest Europe/Sofia Europe/Riga Europe/Vilnius Europe/Tallinn'],
+ ['Moscow, Istanbul','MSK-3','Europe/Moscow Europe/Istanbul'],
+ ['Dubai','<+04>-4','Asia/Dubai'],
+ ['India','IST-5:30','Asia/Kolkata Asia/Calcutta'],
+ ['Beijing, Singapore, Perth','CST-8','Asia/Shanghai Asia/Singapore Asia/Hong_Kong Asia/Taipei Australia/Perth'],
+ ['Tokyo, Seoul','JST-9','Asia/Tokyo Asia/Seoul'],
+ ['Sydney, Melbourne','AEST-10AEDT,M10.1.0,M4.1.0/3','Australia/Sydney Australia/Melbourne Australia/Canberra Australia/Hobart'],
+ ['Auckland','NZST-12NZDT,M9.5.0,M4.1.0/3','Pacific/Auckland'],
+ ['New York, Toronto','EST5EDT,M3.2.0,M11.1.0','America/New_York America/Toronto America/Detroit'],
+ ['Chicago','CST6CDT,M3.2.0,M11.1.0','America/Chicago America/Winnipeg'],
+ ['Mexico City','CST6','America/Mexico_City America/Guatemala America/Costa_Rica'],
+ ['Denver','MST7MDT,M3.2.0,M11.1.0','America/Denver America/Edmonton'],
+ ['Phoenix','MST7','America/Phoenix'],
+ ['Los Angeles, Vancouver','PST8PDT,M3.2.0,M11.1.0','America/Los_Angeles America/Vancouver America/Tijuana'],
+ ['Bogotá, Lima','<-05>5','America/Bogota America/Lima America/Guayaquil America/Panama'],
+ ['Caracas, Santo Domingo','<-04>4','America/Caracas America/Santo_Domingo America/La_Paz America/Puerto_Rico'],
+ ['Santiago','<-04>4<-03>,M9.1.6/24,M4.1.6/24','America/Santiago'],
+ ['Buenos Aires, São Paulo, Montevideo','<-03>3','America/Argentina/Buenos_Aires America/Buenos_Aires America/Sao_Paulo America/Montevideo']];
+const hm=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const mins=t=>{const[h,m]=t.split(':');return h*60+ +m};
+function daysText(d){
+ if(d==127)return tr('Every day');
+ if(d==31)return tr('Weekdays');
+ if(d==96)return tr('Weekends');
+ return DAYS.filter((x,i)=>d>>i&1).map(x=>tr(x)).join(', ');
+}
+function schedLine(r,i){
+ const who=r.ip=='0.0.0.0'?tr('Every device'):(CL.find(x=>x.ip==r.ip)||{}).name||r.ip;
+ const when=daysText(r.days)+' · '+(r.from==r.to?tr('all day'):hm(r.from)+'–'+hm(r.to));
+ return `<div><span class="dot${r.on?' x':''}"></span><div class="g"><b>${esc(who)}</b>${r.on?' <span class="k">'+tr('blocked now')+'</span>':''}<br><span class="k">${when}</span></div>`+
+  `<span class="acts"><button class="btn s d" data-a="schedrm" data-v="${i}">${tr('Remove')}</button></span></div>`;
+}
+async function loadScheds(){
+ const s=await api('/api/schedules');
+ $('#scheds').innerHTML=s.rules.length?s.rules.map(schedLine).join(''):'<div class="mu">'+tr('No schedules yet')+'</div>';
+ const sel=$('#f-schedadd-ip'),keep=sel.value;
+ sel.innerHTML=`<option value="all">${tr('Every device')}</option>`+CL.filter(x=>!x.v6).map(x=>`<option value="${x.ip}">${esc(x.name?x.name+' ('+x.ip+')':x.ip)}</option>`).join('');
+ if(keep)sel.value=keep;
+ $('#tznow').textContent='· '+(s.known?tr('device time: {0} {1}',tr(DAYS[s.wday]),s.time):tr("the device doesn't know the time yet"));
+ const f=$('form[data-f="tz"]');
+ if(loadScheds.tzDone||f.contains(document.activeElement))return;
+ loadScheds.tzDone=true;
+ f.zone.innerHTML=TZS.map(z=>`<option value="${esc(z[1])}">${esc(tr(z[0]))}</option>`).join('')+`<option value="">${tr('Other: type a POSIX rule below')}</option>`;
+ let tz=s.tz;
+ if(!tz){try{const b=Intl.DateTimeFormat().resolvedOptions().timeZone,z=TZS.find(x=>x[2].split(' ').includes(b));if(z)tz=z[1]}catch{/*no Intl*/}}
+ f.tz.value=tz||'';
+ f.zone.value=TZS.some(z=>z[1]==tz)?tz:'';
+}
+$('#f-tz-zone').addEventListener('change',e=>{if(e.target.value)$('#f-tz-tz').value=e.target.value});
 let WOL=[];
 function hostStatus(x){
  if(x.waking)return tr('waking… {0} left',ago(x.wakeLeft));
@@ -1038,7 +1109,7 @@ function renderTop(){
  $('#topd').innerHTML=(TOP[topTab]||[]).map(d=>row(esc(d.name),n(d.count))).join('')||'<p class="k">'+tr('Nothing yet.')+'</p>';
  for(const b of $('#toptabs').children)b.classList.toggle('on',b.dataset.v==topTab);
 }
-const extra={dash:()=>{loadTop().catch(()=>{});loadHistory().catch(()=>{});return loadDash()},lists:loadLists,devices:loadClients,wake:loadWol,system:()=>{loadBoots().catch(()=>{});return loadLog().catch(()=>{})},settings:()=>{}};
+const extra={dash:()=>{loadTop().catch(()=>{});loadHistory().catch(()=>{});return loadDash()},lists:loadLists,devices:()=>loadClients().then(()=>loadScheds()),wake:loadWol,system:()=>{loadBoots().catch(()=>{});return loadLog().catch(()=>{})},settings:()=>{}};
 async function refresh(){try{S=await api('/api/status');renderStatus(S);await extra[tab]()}catch(e){toast(tr('Device unreachable: {0}',e.message),1)}}
 
 // ---------- actions
@@ -1067,6 +1138,7 @@ const A={
  ltab:v=>{ltab=v;renderLists()},
  rm:v=>act('/api/lists',{action:'remove',list:ltab,domain:v},loadLists),
  ban:(v,el)=>act('/api/ban',{ip:v,banned:el.dataset.b},loadClients),
+ schedrm:v=>confirm(tr('Remove this schedule?'))&&act('/api/schedules',{action:'remove',i:v},loadScheds),
  nofilter:(v,el)=>act('/api/ban',{ip:v,nofilter:el.dataset.b},loadClients),
  wake:v=>act('/api/wol',{action:'wake',name:v},loadWol),
  wolcancel:v=>act('/api/wol',{action:'cancel',name:v},loadWol),
@@ -1121,6 +1193,8 @@ const F={
   const x={action:'save',server:d.server,topic:d.topic,token:d.token,tgToken:d.tgToken,tgChat:d.tgChat,events,commands:d.commands?1:0,clearNtfyToken:d.clearNtfyToken?1:0,clearTgToken:d.clearTgToken?1:0};
   act('/api/notify',x,()=>{f.clearNtfyToken.checked=false;f.clearTgToken.checked=false;loadNotify().catch(()=>{})});
  },
+ schedadd:(d,f)=>{let days=0;for(const c of f.querySelectorAll('[name=d]:checked'))days+= +c.value;act('/api/schedules',{action:'add',ip:d.ip,days,from:mins(d.from),to:mins(d.to)},loadScheds)},
+ tz:d=>act('/api/schedules',{action:'tz',tz:d.tz.trim()},()=>{loadScheds.tzDone=false;loadScheds()}),
  adddomain:(d,f)=>act('/api/lists',{action:'add',list:ltab,domain:d.domain},()=>{f.reset();loadLists()}),
  woladd:(d,f)=>{const{wait,alert,...x}=d;act('/api/wol',{action:'add',...x,alert:alert?1:0,timeout:wait?wait*60:''},()=>{f.reset();loadWol()})},
  wifi:d=>act('/api/settings',{section:'wifi',...d}),
