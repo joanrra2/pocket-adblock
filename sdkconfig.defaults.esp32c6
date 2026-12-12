@@ -3,3 +3,10 @@
 # 1.25 MB app slot (signing pads to 64 KB and adds a 4 KB signature block).
 # Error names (ESP_ERR_...) are shown as numbers instead: ~8 KB.
 CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
+# Log V2 builds each line's "I (123) tag: " prefix at run time instead of
+# storing it in every message: ~20 KB, same output.
+CONFIG_LOG_VERSION_2=y
+# WPA3 extras a home network doesn't use: SAE-PK (public-key hotspots) and GMAC
+# (WPA3-Enterprise 192-bit; Enterprise is off already). Plain WPA3 still works. ~7 KB.
+CONFIG_ESP_WIFI_ENABLE_SAE_PK=n
+CONFIG_ESP_WIFI_GMAC_SUPPORT=n
