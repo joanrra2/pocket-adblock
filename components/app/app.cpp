@@ -320,7 +320,8 @@ void App::applyUpstream(void* ctx)
     formatIp4(up, ip);
     if (self->dns_.backupUpstream()) formatIp4(self->dns_.backupUpstream(), ip2);
     if (dot)
-        ESP_LOGI(TAG, "upstream DNS over TLS: %s:853", s.dotHost.data());
+        ESP_LOGI(TAG, "upstream DNS over %s: %s", strncmp(s.dotHost.data(), "https://", 8) == 0 ? "HTTPS" : "TLS",
+                 s.dotHost.data());
     else
         ESP_LOGI(TAG, "upstream DNS %s, backup %s", ip, ip2);
 }

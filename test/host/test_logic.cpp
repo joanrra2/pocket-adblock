@@ -20,6 +20,7 @@
 #include "sinkhole/backup_reader.hpp"
 #include "sinkhole/bypass_guard.hpp"
 #include "sinkhole/dns_packet.hpp"
+#include "sinkhole/doh.hpp"
 #include "sinkhole/hash_table.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
@@ -732,6 +733,75 @@ static void testTopN()
     }
 }
 
+static void testDoh()
+{
+    std::array<char, 64> host{};
+    std::array<char, 64> path{};
+    auto url = [&](const char* u) { return doh::parseUrl(u, host.data(), host.size(), path.data(), path.size()); };
+    CHECK(url("https://cloudflare-dns.com/dns-query") && std::strcmp(host.data(), "cloudflare-dns.com") == 0 &&
+          std::strcmp(path.data(), "/dns-query") == 0);
+    CHECK(url("https://dns.nextdns.io/abc123") && std::strcmp(path.data(), "/abc123") == 0);
+    CHECK(url("https://dns.google") && std::strcmp(path.data(), "/dns-query") == 0);  // default path
+    CHECK(url("https://dns.google/") && std::strcmp(path.data(), "/dns-query") == 0);
+    CHECK(!url("http://dns.google/dns-query"));        // TLS only
+    CHECK(!url("https://dns.google:8443/dns-query"));  // no ports
+    CHECK(!url("https://localhost/dns-query"));        // needs a dot
+    CHECK(!url("https:///dns-query"));
+    CHECK(!url("https://dns.google/q?name=x"));        // POST only, no query strings
+    CHECK(!url("https://dns.google/a b"));
+    CHECK(!url("https://bad\r\nhost.com/"));
+    CHECK(!doh::isUrl("dns.quad9.net"));
+
+    const uint8_t msg[] = {0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+    std::array<uint8_t, 512> req{};
+    const size_t n = doh::buildRequest(req.data(), req.size(), "dns.google", "/dns-query", msg, sizeof(msg));
+    const std::string r(reinterpret_cast<const char*>(req.data()), n);
+    CHECK(r.rfind("POST /dns-query HTTP/1.1\r\nHost: dns.google\r\n", 0) == 0);
+    CHECK(r.find("Content-Length: 12\r\n\r\n") != std::string::npos);
+    CHECK(std::memcmp(req.data() + n - sizeof(msg), msg, sizeof(msg)) == 0);
+    CHECK(doh::buildRequest(req.data(), 40, "dns.google", "/dns-query", msg, sizeof(msg)) == 0);  // doesn't fit
+
+    // Two pipelined answers, delivered 3 bytes at a time.
+    static doh::Parser p;
+    p.reset();
+    std::string stream = "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\ncontent-length: 4\r\n\r\nABCD"
+                         "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nEF";
+    std::vector<std::string> answers;
+    for (size_t at = 0; at < stream.size();) {
+        const size_t chunk = std::min<size_t>(3, stream.size() - at);
+        size_t off = 0;
+        while (off < chunk) {
+            size_t used = 0;
+            const auto e = p.feed(reinterpret_cast<const uint8_t*>(stream.data()) + at + off, chunk - off, used);
+            off += used;
+            if (e == doh::Parser::Event::Answer)
+                answers.emplace_back(reinterpret_cast<const char*>(p.body()), p.bodyLen());
+            CHECK(e != doh::Parser::Event::Broken);
+        }
+        at += chunk;
+    }
+    CHECK(answers.size() == 2 && answers[0] == "ABCD" && answers[1] == "EF");
+
+    auto one = [&](const std::string& s, size_t& used) {
+        p.reset();
+        return p.feed(reinterpret_cast<const uint8_t*>(s.data()), s.size(), used);
+    };
+    size_t used = 0;
+    // Quad9 (HTTP/2 only): a 505 without a length, then the connection closes.
+    CHECK(one("HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: Close\r\n\r\n", used) == doh::Parser::Event::Status &&
+          p.status() == 505 && p.closeAfter());
+    // An error with a body: skipped, the stream stays usable.
+    const std::string err = "HTTP/1.1 400 Bad Request\r\nContent-Length: 3\r\n\r\nbad";
+    CHECK(one(err + "HTTP/1.1 200 OK", used) == doh::Parser::Event::Status && p.status() == 400 && used == err.size());
+    CHECK(one("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", used) == doh::Parser::Event::Broken);
+    CHECK(one("HTTP/1.1 200 OK\r\nContent-Type: x\r\n\r\n", used) == doh::Parser::Event::Broken);  // no length
+    CHECK(one("HTTP/1.1 200 OK\r\nContent-Length: 99999\r\n\r\n", used) == doh::Parser::Event::Broken);
+    CHECK(one("\x00\x00\x12\x04\x00", used) == doh::Parser::Event::None);  // HTTP/2 frames: no line yet...
+    CHECK(one(std::string("\x00\x00\x12\x04\x00\x00\x00\x00\x00\n", 10), used) == doh::Parser::Event::Broken);  // ...then garbage
+    CHECK(one("HTTP/2 200\r\n", used) == doh::Parser::Event::Broken);
+    CHECK(one(std::string(300, 'x'), used) == doh::Parser::Event::Broken);  // endless line
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -741,6 +811,7 @@ int main(int argc, char** argv)
     testHashTable();
     testCompactFormat();
     testDnsPacket();
+    testDoh();
     testBypassGuard();
     testNotifyParse();
     testBackupReader();

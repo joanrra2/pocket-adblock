@@ -12,6 +12,8 @@ PSRAM, and takes advantage of PSRAM when the board has it.
 - **~216k domains on a 4 MB C3, ~2.5M on 16 MB boards** stored in flash as a fuse filter
   over 40-bit hashes, memory-mapped: 3 flash reads per name. No file system, no RAM index.
 - **Non-blocking DNS forwarding**: one slow upstream lookup never stalls other clients.
+- **Encrypted upstream** (Pro): DNS over TLS or DNS over HTTPS, so your ISP can't read
+  or change the names your devices look up.
 - **Built for page loads**: 32 lookups arriving at once are all answered within ~20 ms
   (~1,500 queries/s), and an expired cached answer is served at once while it refreshes.
 - **Hidden trackers caught (CNAME cloaking)**: a site's own subdomain that is an alias of
@@ -106,7 +108,7 @@ or firmware upload).
 | `FEATURES.cfg` | Editions | RAM | Recommended for |
 |---|---|---|---|
 | `ENABLE_LONG_HISTORY` (+ `LONG_HISTORY_ENTRIES`, 4096) | Lite off (32 queries), Pro on | 76 B per entry, PSRAM | boards with PSRAM (on in the octal S3 profile, 4096) |
-| `ENABLE_DNS_OVER_TLS` | Lite off, Pro on | ~26 KB internal while connected (closes after 2 min idle) + 7 KB task | boards with PSRAM; not the C3. Encrypted upstream (port 853); on the S3 uncached lookups were no slower than plain UDP |
+| `ENABLE_DNS_OVER_TLS` | Lite off, Pro on | ~26 KB internal while connected (closes after 2 min idle) + 7 KB task | boards with PSRAM; not the C3. Encrypted upstream: DNS over TLS (port 853) or DNS over HTTPS (port 443); on the S3 uncached lookups were no slower than plain UDP |
 | `ENABLE_TOP_DOMAINS` (+ `TOP_DOMAINS_ENTRIES`, 2048) | Lite off, Pro on | ~60 B per counter, PSRAM only (~120 KB) | boards with PSRAM; turns itself off without it. Top allowed / blocked domains on the overview (top clients are always shown) |
 | `ENABLE_BLOOM_FILTER` (bits per entry: `menuconfig`, 10) | Lite off, Pro on | ~1.25 B per slot entry: ~270 KB (4 MB layout), ~1 MB (8 MB), ~2.7 MB (16 MB) | boards with PSRAM; not the C3 (it needs that RAM for HTTPS). On an S3: not-listed lookups 80.8 → 54.7 µs |
 | `ENABLE_ETH_W5500` (pins: `menuconfig`) | off in both (custom builds) | the Ethernet driver's task and buffers | boards with a WIZnet W5500 module wired to SPI: see [Wired Ethernet](#wired-ethernet-w5500) |
@@ -190,6 +192,28 @@ Browsers and phones can also skip local DNS with their own encrypted DNS.
 
 Both pause together with blocking. A browser set by hand to an encrypted-DNS server
 by IP address can't be stopped by DNS: set it to "use the system's DNS" / off.
+
+### Encrypted upstream (Pro)
+
+*Settings → Upstream DNS → Encrypt* sends the allowed queries to one provider over an
+encrypted connection, so your ISP can't read or change them. Type a server name for
+DNS over TLS, or an `https://` address for DNS over HTTPS:
+
+| | DNS over TLS | DNS over HTTPS |
+|---|---|---|
+| Port | 853 | 443, like any website: gets through networks that block 853 |
+| Examples | `dns.quad9.net`, `one.one.one.one`, `dns.google` | `https://cloudflare-dns.com/dns-query`, `https://dns.google/dns-query`, `https://dns.adguard-dns.com/dns-query`, `https://dns.nextdns.io/<your id>` |
+
+- **One connection, kept open:** queries are pipelined on it (several in flight at
+  once). DNS over HTTPS uses HTTP/1.1 with keep-alive, which Cloudflare, Google,
+  AdGuard and NextDNS accept.
+- **HTTP/2-only providers:** Quad9 and Mullvad only offer DNS over HTTPS over HTTP/2,
+  too heavy for this chip. They answer `505`, and the overview says so: use them with
+  DNS over TLS.
+- **No plain backup:** while encryption is on there is none, so nothing leaks in clear.
+  The provider's own address is looked up once through the plain upstream.
+- **Memory:** about 26 KB of internal RAM while connected (it closes after 2 minutes
+  idle), so it is in the Pro edition (`ENABLE_DNS_OVER_TLS`, both protocols).
 
 ### Wi-Fi behaviour and recovery
 

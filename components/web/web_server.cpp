@@ -19,6 +19,7 @@
 #include "lwip/sockets.h"
 #include "psa/crypto.h"
 #include "sdkconfig.h"
+#include "sinkhole/doh.hpp"
 #include "sinkhole/backup_reader.hpp"
 #include "sinkhole/chip_temp.hpp"
 #include "sinkhole/top_n.hpp"
@@ -471,6 +472,8 @@ esp_err_t WebServer::getStatus(httpd_req_t* req)
         .num("rateLimited", d_.counters.rateLimited.load())
         .boolean("dotOn", s.dot && DotProxy::available())
         .boolean("dotConnected", d_.dns.dot().connected())
+        .boolean("dotHttps", doh::isUrl(s.dotHost))
+        .num("dotHttpError", d_.dns.dot().httpError())
         .num("dotQueries", d_.dns.dot().queries())
         .num("dotConnects", d_.dns.dot().connects())
         .num("pending", d_.dns.pendingCount())
@@ -1204,7 +1207,12 @@ esp_err_t WebServer::postSettings(httpd_req_t* req)
         field(form, "dot", dot, sizeof(dot));
         field(form, "dotHost", dotHost, sizeof(dotHost));
         const bool dotOn = dot[0] == '1' && DotProxy::available();
-        if (dotOn) {
+        if (dotOn && doh::isUrl(dotHost)) {  // DNS over HTTPS
+            std::array<char, sizeof(dotHost)> h{};
+            std::array<char, sizeof(dotHost)> p{};
+            if (!doh::parseUrl(dotHost, h.data(), h.size(), p.data(), p.size()))
+                return sendError(req, "400 Bad Request", "DNS over HTTPS needs an address like https://cloudflare-dns.com/dns-query");
+        } else if (dotOn) {
             bool okHost = dotHost[0] != '\0' && strchr(dotHost, '.') != nullptr;
             for (const char* h = dotHost; *h && okHost; h++)
                 okHost = isalnum(static_cast<unsigned char>(*h)) || *h == '.' || *h == '-';
