@@ -288,6 +288,30 @@ Things to know:
 - An *exit node* at home only reaches this device if it also advertises the home
   subnet (step 1).
 
+#### Remote desktop with RustDesk
+
+When [RustDesk](https://rustdesk.com) can't connect the two computers directly, the
+picture goes through its public relay servers, which are slow. With both computers
+on the same tailnet it can connect straight to the home PC's Tailscale address
+instead. The device can't be that tailnet member (Tailscale runs on the two
+computers; no subnet router is needed for this), but it wakes the PC and tells you
+when RustDesk is ready:
+
+1. Install Tailscale on the PC at home and on the one you connect from, signed in to
+   the same tailnet.
+2. In RustDesk on the PC at home, turn on *Settings → Security → Enable direct IP
+   access* (port 21118). Don't forward that port on your router: Tailscale reaches
+   it without one.
+3. Under **Wake-on-LAN**, give that PC its LAN IP and port `21118`: *online* then
+   means RustDesk is listening, not just that the PC answers.
+4. Wake it from Pocket Wake (or MQTT), and once it's online type its Tailscale
+   address (`100.x.y.z`, or its MagicDNS name) in RustDesk instead of its ID.
+
+A sleeping or switched-off PC isn't on the tailnet, and Tailscale can't send a magic
+packet: that's this device's part. If RustDesk already connected directly, Tailscale
+won't make it much faster; and when Tailscale itself can't connect directly, it
+falls back to its own relays.
+
 ## Blocklists
 
 ```bash
@@ -416,7 +440,8 @@ name replaces it.
 
 - **Online check:** with an IP the device checks the host every 30 s, by ping, or by
   TCP connect when you give a port (e.g. 3389 Remote Desktop, 22 SSH, 445 file
-  sharing). The port check is more reliable (Windows drops ping by default) and
+  sharing, 21118 RustDesk with direct IP access on; see
+  [Remote desktop with RustDesk](#remote-desktop-with-rustdesk)). The port check is more reliable (Windows drops ping by default) and
   means the service is ready. A host goes offline only after two failed checks.
 - **Wake and verify:** *Wake* (also from MQTT / Home Assistant) checks first and does
   nothing if the host is already up; otherwise it sends the magic packets, checks
