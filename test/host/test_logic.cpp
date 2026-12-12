@@ -1,7 +1,8 @@
 // Host unit tests for the platform-independent parts (hash table, DNS packet
 // handling). No ESP-IDF needed, run from the repo root:
 //   g++ -std=c++20 -Icomponents/blocklist/include -Icomponents/dns/include -Icomponents/notify/include
-//       -Icomponents/web/include -Icomponents/core/include test/host/test_logic.cpp -o test_logic
+//       -Icomponents/web/include -Icomponents/core/include -Icomponents/stats/include
+//       test/host/test_logic.cpp -o test_logic
 //   ./test_logic [LIST.bin DOMAINS.txt]
 // With a list built by tools/build_blocklist.py and its source domains, it also
 // checks that every domain is blocked (directly or through a listed parent) and
@@ -21,6 +22,7 @@
 #include "sinkhole/bypass_guard.hpp"
 #include "sinkhole/dns_packet.hpp"
 #include "sinkhole/hash_table.hpp"
+#include "sinkhole/inet_stats.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
 #include "sinkhole/top_n.hpp"
@@ -732,6 +734,42 @@ static void testTopN()
     }
 }
 
+static void testInternetMonitor()
+{
+    inet::SlotAcc acc;
+    acc.add(true, 20);
+    acc.add(true, 40);
+    acc.add(false, 2000);
+    inet::Slot s = acc.peek();
+    CHECK(s.avgMs == 30 && s.maxMs == 40 && s.probes == 3 && s.fails == 1);
+    s = acc.take();
+    CHECK(s.probes == 3 && acc.peek().probes == 0 && acc.peek().avgMs == 0);
+    acc.add(true, 100000);  // clamped, not wrapped
+    CHECK(acc.peek().maxMs == 0xffff);
+
+    inet::Outages o;
+    CHECK(!o.probe(true, 0).ended);
+    auto c = o.probe(false, 30);
+    CHECK(!c.started && !o.down());
+    c = o.probe(false, 60);
+    CHECK(!c.started);
+    c = o.probe(false, 90);  // third failure in a row: down since the first
+    CHECK(c.started && c.since == 30 && o.down());
+    CHECK(!o.probe(false, 120).started);  // reported once
+    c = o.probe(true, 150);
+    CHECK(c.ended && c.since == 30 && c.seconds == 120 && !o.down());
+    // Two failures then an answer: not an outage.
+    o.probe(false, 200);
+    o.probe(false, 230);
+    c = o.probe(true, 260);
+    CHECK(!c.ended && !c.started);
+    // The uplink dropping resets the count.
+    o.probe(false, 300);
+    o.probe(false, 330);
+    o.reset();
+    CHECK(!o.probe(false, 360).started);
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -746,6 +784,7 @@ int main(int argc, char** argv)
     testBackupReader();
     testTxPower();
     testTopN();
+    testInternetMonitor();
     std::printf(failures ? "%d FAILED\n" : "all host tests passed\n", failures);
     return failures ? 1 : 0;
 }

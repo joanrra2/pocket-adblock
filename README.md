@@ -36,6 +36,8 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   the uplink Wi-Fi isn't set or can't be reached; the uplink is retried forever.
 - **Wake-on-LAN** for your PCs, with online status, plus **remote wake over MQTT**
   (outbound connection only, no port forwarding). Wake a PC, then connect with AnyDesk, RustDesk, RDP and so on.
+- **Internet monitor**: is it your Wi-Fi or your ISP? Latency and outages over 24 h on
+  the Overview, and an *Internet* sensor in Home Assistant.
 - **Static memory**: tasks, stacks and tables are fixed-size members; nothing is allocated after boot.
 
 > Built on the hash-in-flash idea from
@@ -254,6 +256,24 @@ local name above that points at its IP, else the hostname it sent with its DHCP 
 when this device is the network's DHCP server. Fixed DHCP addresses (reservations) stay
 a job for the router: its DHCP server does them, and this one hands out a pool only.
 
+### Internet monitor
+
+The *Internet* card on the Overview shows whether the Internet answers right now,
+how long a connection takes (latency), a 24 h graph in 10-minute bars (red where the
+probes got no answer) and the last outages.
+
+- **How it measures:** every 30 s it times a TCP connection to Quad9 (9.9.9.9:443),
+  and to Cloudflare (1.1.1.1:443) when Quad9 doesn't answer within 2 s. Nothing is sent
+  besides the connection itself, and nothing is probed while the Wi-Fi is down.
+- **Outages:** three probes in a row with no answer (about 1.5 minutes) while the Wi-Fi
+  is up count as an outage, from the first of them until the next answer. One of
+  2 minutes or more is reported on your phone (*Wi-Fi or Internet back after an
+  outage*, Pro) once the Internet is back.
+- **Home Assistant:** an *Internet* connectivity sensor and an *Internet latency*
+  sensor in ms, from `<prefix>/stats`.
+- Kept in RAM (about 1 KB, plus a 3 KB task): the graph and the outage list start
+  over after a restart.
+
 ### Away from home (Tailscale)
 
 The device can't run Tailscale itself, but your phone and laptop can still use it as
@@ -442,7 +462,7 @@ EMQX Cloud Serverless or HiveMQ Cloud deployment, or your Home Assistant's Mosqu
 | `sinkhole/status` | device → you | `online` / `offline` (LWT, retained) |
 | `sinkhole/blocking/set` | you → device | `ON` / `OFF` |
 | `sinkhole/blocking` | device → you | `ON` / `OFF` (retained, on every change) |
-| `sinkhole/stats` | device → you | `{"blocked","allowed","percent","domains","clients","uptime","restart"}` every 60 s |
+| `sinkhole/stats` | device → you | `{"blocked","allowed","percent","domains","clients","uptime","restart","internet","latency"}` every 60 s (`internet`: `online` / `offline` / `unknown`; `latency` in ms, `null` when offline) |
 
 ```bash
 mosquitto_pub -h broker -p 8883 -u user -P pass -t sinkhole/wol/office-pc/set -m wake
@@ -483,8 +503,8 @@ few commands back. Outgoing HTTPS only, nothing to open on the router.
 - **Alerts** (each one can be switched off): a crash, watchdog reset or power dip, and
   firmware updates; wake results ("office-pc: online after 41 s"); hosts with
   **Alert me** going offline or coming back; other computers going online or offline
-  (off by default); failed blocklist updates; Wi-Fi back after an outage of 2 minutes
-  or more.
+  (off by default); failed blocklist updates; Wi-Fi or Internet back after an outage of
+  2 minutes or more.
 - **Commands** (off until you tick *Accept commands*): `help`, `status`, `hosts`,
   `wake NAME`, `cancel NAME`, `pause [minutes]` (15 by default), `resume`. Telegram's
   `/wake NAME` form works too. Only saved Wake-on-LAN hosts can be woken, and nothing

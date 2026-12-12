@@ -288,6 +288,7 @@ bool MqttBridge::announce()
             {"domains", "Blocklist domains", "domains", "measurement", "mdi:format-list-bulleted"},
             {"clients", "Active clients", "clients", "measurement", "mdi:devices"},
             {"uptime", "Uptime", "s", "measurement", "mdi:timer-outline"},
+            {"latency", "Internet latency", "ms", "measurement", "mdi:speedometer"},
         };
         for (const Sensor& s : kSensors) {
             snprintf(pub_.topic.data(), pub_.topic.size(), "%s/sensor/%s/%s/config", kHaPrefix, nodeId_, s.id);
@@ -303,6 +304,14 @@ bool MqttBridge::announce()
         snprintf(pub_.buf.data(), pub_.buf.size(),
                  R"({"name":"Last restart","uniq_id":"%s_restart","stat_t":"%s/stats",)"
                  R"("val_tpl":"{{ value_json.restart }}","ent_cat":"diagnostic","icon":"mdi:restart",%s})",
+                 nodeId_, prefix_, pub_.dev.data());
+        if (!paced(pub_.topic.data(), pub_.buf.data())) return false;
+        // Connectivity: the Internet monitor ("unknown" leaves it unknown).
+        snprintf(pub_.topic.data(), pub_.topic.size(), "%s/binary_sensor/%s/internet/config", kHaPrefix, nodeId_);
+        snprintf(pub_.buf.data(), pub_.buf.size(),
+                 R"({"name":"Internet","uniq_id":"%s_internet","stat_t":"%s/stats","dev_cla":"connectivity",)"
+                 R"("val_tpl":"{{ value_json.internet if value_json.internet != 'unknown' else 'None' }}",)"
+                 R"("pl_on":"online","pl_off":"offline",%s})",
                  nodeId_, prefix_, pub_.dev.data());
         if (!paced(pub_.topic.data(), pub_.buf.data())) return false;
     }

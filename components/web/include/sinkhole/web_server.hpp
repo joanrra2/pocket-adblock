@@ -24,6 +24,7 @@
 #include "sinkhole/dns_server.hpp"
 #include "sinkhole/domain_filter.hpp"
 #include "sinkhole/domain_list.hpp"
+#include "sinkhole/internet_monitor.hpp"
 #include "sinkhole/stats.hpp"
 #include "sinkhole/updaters.hpp"
 #include "sinkhole/status_led.hpp"
@@ -53,6 +54,7 @@ struct WebDeps {  // NOSONAR the services the web UI uses, passed in one place
     History& history;
     LanDhcp& dhcp;
     DeviceNames& names;
+    InternetMonitor& inet;
     Notifier* notifier;  // nullptr without CONFIG_SINKHOLE_NOTIFY
     void (*applyUpstream)(void* ctx);
     void* appCtx;
@@ -97,6 +99,7 @@ private:
     esp_err_t getRecords(httpd_req_t* req);
     esp_err_t getTop(httpd_req_t* req);
     esp_err_t getHistory(httpd_req_t* req);
+    esp_err_t getInternet(httpd_req_t* req);
     esp_err_t getBackup(httpd_req_t* req);
     esp_err_t postRestore(httpd_req_t* req);
     esp_err_t postRecords(httpd_req_t* req);

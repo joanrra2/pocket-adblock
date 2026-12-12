@@ -24,7 +24,7 @@ constexpr uint64_t kHealthyAfterUs = 60ULL * 1000 * 1000;
 
 App::App()
     : web_(WebDeps{config_, wifi_, store_, custom_, allow_, filter_, clients_, queryLog_, counters_,
-                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_,
+                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_, inet_,
 #if CONFIG_SINKHOLE_NOTIFY
                    &notifier_,
 #else
@@ -89,6 +89,7 @@ void App::start()
     led_.start(&App::ledState, this);
 
     startHistory();
+    startInternetMonitor();
     startRollbackGuard();
     ESP_LOGI(TAG, "ready");
 }
@@ -396,17 +397,36 @@ size_t App::hookStats(void* ctx, char* out, size_t cap)
     const unsigned pct10 = total ? static_cast<unsigned>(blocked * 1000ULL / total) : 0;
     BootLog::Record last{};
     BootLog::list(&last, 1);
+    // Internet monitor: "unknown" (and no latency) until a probe has run.
+    const InternetMonitor::State in = self->inet_.state();
+    std::array<char, 8> latency{"null"};
+    if (in.known && in.online) snprintf(latency.data(), latency.size(), "%u", static_cast<unsigned>(in.lastMs));
+    const char* internet = !in.known ? "unknown" : in.online ? "online" : "offline";
     const int n = snprintf(out, cap,
                            R"({"blocked":%u,"allowed":%u,"percent":%u.%u,"domains":%u,"clients":%u,)"
-                           R"("uptime":%lu,"restart":"%s"})",
+                           R"("uptime":%lu,"restart":"%s","internet":"%s","latency":%s})",
                            static_cast<unsigned>(blocked), static_cast<unsigned>(allowed), pct10 / 10, pct10 % 10,
                            static_cast<unsigned>(self->store_.info().count),
                            static_cast<unsigned>(self->clients_.activeCount(3600)),
-                           static_cast<unsigned long>(uptimeSeconds()), BootLog::why(last));
+                           static_cast<unsigned long>(uptimeSeconds()), BootLog::why(last), internet, latency.data());
     return n > 0 ? static_cast<size_t>(n) : 0;
 }
 
 // 24 h graph: sample the counters every 10 minutes.
+// Internet monitor: probes only while the uplink is up, and tells the phone
+// about an outage of 2 minutes or more once the Internet is back.
+void App::startInternetMonitor()
+{
+    inet_.setHooks([](void* ctx) { return static_cast<App*>(ctx)->wifi_.connected(); },
+                   [](void*, uint32_t seconds) {
+                       if (seconds >= 120)
+                           events::emit(events::Uplink, "Internet back after %u min without it (Wi-Fi stayed up)",
+                                        static_cast<unsigned>(seconds / 60));
+                   },
+                   this);
+    if (!inet_.start()) ESP_LOGE(TAG, "no memory for the Internet monitor");
+}
+
 void App::startHistory()
 {
     esp_timer_create_args_t args{};

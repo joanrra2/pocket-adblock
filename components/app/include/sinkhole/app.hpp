@@ -8,6 +8,7 @@
 #include "sinkhole/dns_server.hpp"
 #include "sinkhole/domain_filter.hpp"
 #include "sinkhole/domain_list.hpp"
+#include "sinkhole/internet_monitor.hpp"
 #include "sinkhole/lan_dhcp.hpp"
 #include "sinkhole/notifier.hpp"
 #include "sinkhole/stats.hpp"
@@ -65,6 +66,8 @@ private:
     StatusLed led_;
     History history_;
     void startHistory();
+    InternetMonitor inet_;
+    void startInternetMonitor();
     WebServer web_;
 };
 
