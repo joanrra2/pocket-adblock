@@ -93,7 +93,7 @@ bool BlocklistStore::mapSlot(int slot, Mapped& out, bool verifyHash, char* why, 
         setWhy(why, whyLen, "mmap failed");
         return false;
     }
-    const uint8_t* base = static_cast<const uint8_t*>(ptr);
+    const auto* base = static_cast<const uint8_t*>(ptr);
     HashTable table(base + kHdr, hdr.count, hdr.version, payload);
 
     if (verifyHash) {
@@ -443,7 +443,7 @@ bool BlocklistStore::allocateBloom()
         return false;
     }
     // k = bits per entry * ln 2 (optimal number of hash functions).
-    const uint8_t k = static_cast<uint8_t>((CONFIG_SINKHOLE_BLOOM_BITS_PER_ENTRY * 693 + 500) / 1000);
+    const auto k = static_cast<uint8_t>((CONFIG_SINKHOLE_BLOOM_BITS_PER_ENTRY * 693 + 500) / 1000);
     bloom_.attach(static_cast<uint8_t*>(mem), bytes, k ? k : 1);
     ESP_LOGI(TAG, "bloom filter: %u KB in %s, %d bits/domain, k=%u", static_cast<unsigned>(bytes / 1024),
              bloomPsram_ ? "PSRAM" : "internal RAM", CONFIG_SINKHOLE_BLOOM_BITS_PER_ENTRY, k);

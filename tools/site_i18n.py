@@ -16,11 +16,12 @@ import os
 import re
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+INDEX = 'index.html'
 LANGS = ['en', 'es', 'fr', 'it']  # the first is the default, served at the root
 PAGES = [  # template -> output path inside a language's folder
-    (os.path.join('site', 'pages', 'index.html'), 'index.html'),
+    (os.path.join('site', 'pages', INDEX), INDEX),
     (os.path.join('site', 'pages', 'guide.html'), 'guide.html'),
-    (os.path.join('installer', 'index.html'), os.path.join('install', 'index.html')),
+    (os.path.join('installer', INDEX), os.path.join('install', INDEX)),
 ]
 KEY = re.compile(r'\{\{t:([a-z0-9_.]+)\}\}')
 LEFT = re.compile(r'\{\{[^}]*\}\}')
@@ -46,7 +47,7 @@ def prefix(lang):
 def page_url(rel):
     """The URL form of an output path: install/index.html -> install/, index.html -> ''."""
     rel = rel.replace(os.sep, '/')
-    return rel[:-len('index.html')] if rel.endswith('index.html') else rel
+    return rel[:-len(INDEX)] if rel.endswith(INDEX) else rel
 
 
 def lang_menu(strings, lang, root, rel):

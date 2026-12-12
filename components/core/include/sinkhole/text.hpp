@@ -29,14 +29,14 @@ inline bool copyStr(char (&dst)[N], const char* src)
 // In-place decoding of application/x-www-form-urlencoded values.
 inline void urlDecode(char* s)
 {
-    auto hex = [](char c) -> int {
+    auto hex = [](char c) {
         if (c >= '0' && c <= '9') return c - '0';
         if (c >= 'a' && c <= 'f') return c - 'a' + 10;
         if (c >= 'A' && c <= 'F') return c - 'A' + 10;
         return -1;
     };
     char* out = s;
-    for (char* in = s; *in; ++in) {
+    for (const char* in = s; *in; ++in) {
         if (*in == '+') {
             *out++ = ' ';
         } else if (*in == '%' && hex(in[1]) >= 0 && hex(in[2]) >= 0) {
@@ -69,7 +69,7 @@ inline size_t base64Encode(const uint8_t* in, size_t n, char* out)
 // Decodes in place-safe into out (cap bytes); returns the length or -1.
 inline int base64Decode(const char* in, size_t n, uint8_t* out, size_t cap)
 {
-    auto val = [](char c) -> int {
+    auto val = [](char c) {
         if (c >= 'A' && c <= 'Z') return c - 'A';
         if (c >= 'a' && c <= 'z') return c - 'a' + 26;
         if (c >= '0' && c <= '9') return c - '0' + 52;
@@ -84,7 +84,11 @@ inline int base64Decode(const char* in, size_t n, uint8_t* out, size_t cap)
         for (int k = 0; k < 4; k++) v[k] = in[i + k] == '=' ? 0 : val(in[i + k]);
         if (v[0] < 0 || v[1] < 0 || v[2] < 0 || v[3] < 0) return -1;
         const uint32_t w = static_cast<uint32_t>(v[0]) << 18 | v[1] << 12 | v[2] << 6 | v[3];
-        const int bytes = in[i + 2] == '=' ? 1 : in[i + 3] == '=' ? 2 : 3;
+        int bytes = 3;
+        if (in[i + 2] == '=')
+            bytes = 1;
+        else if (in[i + 3] == '=')
+            bytes = 2;
         if (o + bytes > cap) return -1;
         out[o++] = static_cast<uint8_t>(w >> 16);
         if (bytes > 1) out[o++] = static_cast<uint8_t>(w >> 8);
@@ -96,9 +100,8 @@ inline int base64Decode(const char* in, size_t n, uint8_t* out, size_t cap)
 inline bool parseMac(const char* s, uint8_t mac[6])
 {
     unsigned v[6];
-    char sep1 = 0;
-    if (sscanf(s, "%2x%c%2x%*c%2x%*c%2x%*c%2x%*c%2x", &v[0], &sep1, &v[1], &v[2], &v[3], &v[4],
-               &v[5]) != 7)
+    if (char sep1 = 0; sscanf(s, "%2x%c%2x%*c%2x%*c%2x%*c%2x%*c%2x", &v[0], &sep1, &v[1], &v[2], &v[3], &v[4],
+                              &v[5]) != 7)
         return false;
     for (int i = 0; i < 6; i++) mac[i] = static_cast<uint8_t>(v[i]);
     return true;

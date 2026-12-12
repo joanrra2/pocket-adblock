@@ -38,7 +38,7 @@ private:
 // (all owners are members of the App object built in app_main).
 class Mutex {
 public:
-    Mutex() : h_(xSemaphoreCreateMutexStatic(&buf_)) {}
+    Mutex() = default;
     Mutex(const Mutex&) = delete;
     Mutex& operator=(const Mutex&) = delete;
     void lock() { xSemaphoreTake(h_, portMAX_DELAY); }
@@ -46,7 +46,7 @@ public:
 
 private:
     StaticSemaphore_t buf_{};
-    SemaphoreHandle_t h_;
+    SemaphoreHandle_t h_ = xSemaphoreCreateMutexStatic(&buf_);  // after buf_
 };
 
 class LockGuard {

@@ -23,8 +23,7 @@ bool StatusLed::pinUsable(int pin)
 
 void StatusLed::release()
 {
-    if (rmtChan_) {
-        rmt_disable(static_cast<rmt_channel_handle_t>(rmtChan_));
+    if (rmtChan_) {  // kept disabled between writes (see show)
         rmt_del_channel(static_cast<rmt_channel_handle_t>(rmtChan_));
         rmtChan_ = nullptr;
     }
@@ -77,6 +76,9 @@ esp_err_t StatusLed::configure(Kind kind, int pin, bool activeLow, uint8_t brigh
             rmt_del_channel(chan);
             return err;
         }
+        // Enabled only while a colour is sent: an enabled channel holds the
+        // CPU at full clock (power management lock), all the time.
+        rmt_disable(chan);
         rmtChan_ = chan;
         rmtEnc_ = encoder;
     }
@@ -120,9 +122,14 @@ void StatusLed::show(bool on, uint8_t r, uint8_t g, uint8_t b)
     const uint32_t packed = static_cast<uint32_t>(grb[0]) << 16 | grb[1] << 8 | grb[2];
     if (packed == lastRgb_) return;
     lastRgb_ = packed;
+    auto chan = static_cast<rmt_channel_handle_t>(rmtChan_);
+    if (rmt_enable(chan) != ESP_OK) return;
     rmt_transmit_config_t tx = {};
-    rmt_transmit(static_cast<rmt_channel_handle_t>(rmtChan_), static_cast<rmt_encoder_handle_t>(rmtEnc_), grb,
-                 sizeof(grb), &tx);
+    if (rmt_transmit(chan, static_cast<rmt_encoder_handle_t>(rmtEnc_), grb, sizeof(grb), &tx) == ESP_OK)
+        rmt_tx_wait_all_done(chan, 10);  // 24 bits: ~30 us
+    else
+        lastRgb_ = 0xFFFFFFFF;  // try again next tick
+    rmt_disable(chan);
 }
 
 void StatusLed::tick()
@@ -137,23 +144,24 @@ void StatusLed::tick()
         return;
     }
     const State s = provider_ ? provider_(ctx_) : State::Ok;
+    using enum State;
     switch (s) {
-        case State::Setup:  // 1 Hz
+        case Setup:  // 1 Hz
             show((t / 10) % 2 == 0, 255, 170, 0);
             break;
-        case State::Offline:  // 1 s on / 3 s off
+        case Offline:  // 1 s on / 3 s off
             show(t % 80 < 20, 0, 200, 200);
             break;
-        case State::Updating:  // 2.5 Hz
+        case Updating:  // 2.5 Hz
             show((t / 4) % 2 == 0, 0, 0, 255);
             break;
-        case State::Failure:  // 5 Hz
+        case Failure:  // 5 Hz
             show((t / 2) % 2 == 0, 255, 0, 0);
             break;
-        case State::Paused:  // short blink every 3 s
+        case Paused:  // short blink every 3 s
             show(t % 60 < 3, 255, 100, 0);
             break;
-        case State::Ok:  // plain: off; RGB: dim green (a quarter of the set brightness)
+        case Ok:  // plain: off; RGB: dim green (a quarter of the set brightness)
             if (kind_ == Kind::Rgb)
                 show(true, 0, 64, 0);
             else

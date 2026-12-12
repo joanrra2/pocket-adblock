@@ -71,9 +71,9 @@ private:
     };
 
     bool setup(Table& t, size_t room, size_t entries, bool psram, bool fullyAssociative);
-    size_t lookupIn(Table& t, uint32_t key, const uint8_t* query, size_t qend, uint8_t* out, size_t cap,
+    size_t lookupIn(const Table& t, uint32_t key, const uint8_t* query, size_t qend, uint8_t* out, size_t cap,
                     uint32_t now, bool* refresh);
-    static void forget(Table& t, uint32_t key);
+    static void forget(const Table& t, uint32_t key);
 
     Table small_;
     Table large_;

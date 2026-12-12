@@ -9,6 +9,7 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
+#include "sinkhole/chip_temp.hpp"
 #include "sinkhole/events.hpp"
 #include "sinkhole/log_buffer.hpp"
 #include "sinkhole/memory.hpp"
@@ -53,6 +54,7 @@ void App::start()
     if (config_.usingDefaultAdminPassword())
         ESP_LOGW(TAG, "web admin still uses the default password: change it in Settings");
 
+    chip_temp::start();  // dashboard figure; no-op on the classic ESP32
     store_.begin();
     custom_.load();
     allow_.load();
@@ -72,6 +74,7 @@ void App::start()
     updater_.start();
     wol_.begin();
     mqtt_.start();
+    if (wifi_.connected()) mqtt_.uplinkUp();  // else onUplinkChange does it
     wol_.setListener(&App::onHostState, this);
     wol_.setResultListener(&App::onHostResult, this);
     wol_.setRemovedListener(&MqttBridge::onHostRemoved, &mqtt_);
@@ -135,8 +138,14 @@ void App::bootEvents()
 {
     std::array<BootLog::Record, 2> r{};
     const size_t n = BootLog::list(r.data(), r.size());
-    if (n && BootLog::unexpected(r[0]))
-        events::emit(events::Restart, "Restarted after a %s (firmware %s)", BootLog::why(r[0]), r[0].version);
+    if (n && BootLog::unexpected(r[0])) {
+        char detail[200];
+        if (BootLog::crashDetail(r[0], detail, sizeof(detail)))
+            events::emit(events::Restart, "Restarted after a %s (firmware %s): %s", BootLog::why(r[0]), r[0].version,
+                         detail);
+        else
+            events::emit(events::Restart, "Restarted after a %s (firmware %s)", BootLog::why(r[0]), r[0].version);
+    }
     if (n == 2 && strcmp(r[0].version, r[1].version) != 0)
         events::emit(events::Restart, "Firmware updated: %s -> %s", r[1].version, r[0].version);
 }
@@ -239,6 +248,7 @@ void App::onUplinkChange(void* ctx, bool connected)
     if (connected) {
         applyUpstream(ctx);
         BootLog::startTimeSync();
+        self->mqtt_.uplinkUp();
     }
     self->updateCaptive();
 }
@@ -305,7 +315,8 @@ void App::applyUpstream(void* ctx)
     self->dns_.setRateLimit(s.rateLimit);
     self->applyDhcp();
 
-    char ip[16], ip2[16] = "none";
+    char ip[16];
+    char ip2[16] = "none";
     formatIp4(up, ip);
     if (self->dns_.backupUpstream()) formatIp4(self->dns_.backupUpstream(), ip2);
     if (dot)
@@ -318,15 +329,16 @@ void App::applyUpstream(void* ctx)
 StatusLed::State App::ledState(void* ctx)
 {
     auto* self = static_cast<App*>(ctx);
+    using enum StatusLed::State;
     const WifiStatus ws = self->wifi_.status();
-    if (ws.state == LinkState::NotConfigured) return StatusLed::State::Setup;
-    if (ws.state != LinkState::Connected) return StatusLed::State::Offline;
+    if (ws.state == LinkState::NotConfigured) return Setup;
+    if (ws.state != LinkState::Connected) return Offline;
     const UpdateStatus us = self->updater_.status();
-    if (us.running || self->updater_.firmwareStatus().installing) return StatusLed::State::Updating;
+    if (us.running || self->updater_.firmwareStatus().installing) return Updating;
     if (!self->dns_.running() || self->store_.info().count == 0 || (us.lastAttempt && !us.lastOk))
-        return StatusLed::State::Failure;
-    if (!self->filter_.enabled()) return StatusLed::State::Paused;
-    return StatusLed::State::Ok;
+        return Failure;
+    if (!self->filter_.enabled()) return Paused;
+    return Ok;
 }
 
 // LAN DHCP server: only with a static IP and a valid pool (LanDhcp checks it).
@@ -378,14 +390,15 @@ void App::hookSetBlocking(void* ctx, bool on)
 size_t App::hookStats(void* ctx, char* out, size_t cap)
 {
     auto* self = static_cast<App*>(ctx);
-    const uint32_t blocked = self->counters_.blocked, allowed = self->counters_.allowed;
+    const uint32_t blocked = self->counters_.blocked;
+    const uint32_t allowed = self->counters_.allowed;
     const uint64_t total = static_cast<uint64_t>(blocked) + allowed;
     const unsigned pct10 = total ? static_cast<unsigned>(blocked * 1000ULL / total) : 0;
     BootLog::Record last{};
     BootLog::list(&last, 1);
     const int n = snprintf(out, cap,
-                           "{\"blocked\":%u,\"allowed\":%u,\"percent\":%u.%u,\"domains\":%u,\"clients\":%u,"
-                           "\"uptime\":%lu,\"restart\":\"%s\"}",
+                           R"({"blocked":%u,"allowed":%u,"percent":%u.%u,"domains":%u,"clients":%u,)"
+                           R"("uptime":%lu,"restart":"%s"})",
                            static_cast<unsigned>(blocked), static_cast<unsigned>(allowed), pct10 / 10, pct10 % 10,
                            static_cast<unsigned>(self->store_.info().count),
                            static_cast<unsigned>(self->clients_.activeCount(3600)),
@@ -402,7 +415,6 @@ void App::startHistory()
     args.callback = [](void* arg) {
         auto* self = static_cast<App*>(arg);
         self->history_.sample(self->counters_.allowed, self->counters_.blocked);
-        BootLog::tick();  // a crash later still knows how long this boot ran
     };
     esp_timer_handle_t t = nullptr;
     if (esp_timer_create(&args, &t) == ESP_OK)

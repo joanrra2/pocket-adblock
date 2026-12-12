@@ -57,7 +57,7 @@ void DnsCache::begin()
         ESP_LOGI(TAG, "disabled");
 }
 
-size_t DnsCache::lookupIn(Table& t, uint32_t key, const uint8_t* query, size_t qend, uint8_t* out, size_t cap,
+size_t DnsCache::lookupIn(const Table& t, uint32_t key, const uint8_t* query, size_t qend, uint8_t* out, size_t cap,
                           uint32_t now, bool* refresh)
 {
     if (!t.sets) return 0;
@@ -84,7 +84,9 @@ size_t DnsCache::lookupIn(Table& t, uint32_t key, const uint8_t* query, size_t q
         dns::forEachRecord(out, e->len, e->qend, [age, stale](uint8_t* ttl, uint16_t type) {
             if (type == dns::kTypeOpt) return;
             uint32_t v = dns::rd32(ttl);
-            dns::wr32(ttl, stale ? 30 : v > age ? v - age : 1);
+            uint32_t left = 30;  // stale: served while the refresh runs
+            if (!stale) left = v > age ? v - age : 1;
+            dns::wr32(ttl, left);
         });
         // Expired, or in the last tenth of its life: refresh in the background,
         // at most once every 5 s per name.
@@ -110,7 +112,7 @@ size_t DnsCache::lookup(uint32_t key, const uint8_t* query, size_t qend, uint8_t
     return n;
 }
 
-void DnsCache::forget(Table& t, uint32_t key)
+void DnsCache::forget(const Table& t, uint32_t key)
 {
     if (!t.sets) return;
     for (size_t w = 0; w < t.ways; w++)
@@ -133,10 +135,9 @@ void DnsCache::store(uint32_t key, const uint8_t* resp, size_t len)
     const size_t qend = dns::questionEnd(resp, len);
     if (!qend) return;
 
-    // forEachRecord only reads here (the callback doesn't write).
     uint32_t minTtl = UINT32_MAX;
-    bool ok = dns::forEachRecord(const_cast<uint8_t*>(resp), len, qend,
-                                 [&minTtl](uint8_t* ttl, uint16_t type) {
+    bool ok = dns::forEachRecord(resp, len, qend,
+                                 [&minTtl](const uint8_t* ttl, uint16_t type) {
                                      if (type == dns::kTypeOpt) return;
                                      uint32_t t = dns::rd32(ttl);
                                      if (t < minTtl) minTtl = t;

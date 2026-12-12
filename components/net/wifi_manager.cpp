@@ -16,6 +16,8 @@
 #endif
 #include "sinkhole/secret.hpp"
 #include "sinkhole/text.hpp"
+#include "sinkhole/power.hpp"
+#include "sinkhole/tx_power.hpp"
 
 namespace sinkhole {
 
@@ -25,8 +27,6 @@ constexpr uint32_t kMaxRetryMs = 60 * 1000;
 constexpr uint32_t kRetryWithApClientsMs = 60 * 1000;
 constexpr uint64_t kApGraceUs = 30ULL * 1000 * 1000;
 constexpr uint8_t kDhcpsOfferDns = 0x02;  // OFFER_DNS in lwIP's dhcpserver
-constexpr int8_t kFullTxQdbm = 80;      // 20 dBm (the driver clamps to the chip maximum)
-constexpr int8_t kReducedTxQdbm = 34;   // 8.5 dBm
 constexpr uint32_t kTxToggleAfter = 3;  // failed attempts before switching level
 constexpr const char* kLowTxKey = "lowtx";
 // Timer work that reconfigures the radio runs on the event task (4 KB stack,
@@ -91,13 +91,13 @@ esp_err_t WifiManager::begin()
     err = esp_wifi_start();
     if (err != ESP_OK) return err;
 
-    // Latency: modem sleep parks the radio between beacons and can add ~100 ms
-    // to every reply. A DNS server is mains-powered, so keep the radio awake.
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    // Modem sleep parks the radio between beacons and can add ~100 ms to a
+    // reply: power::tick sets it per mode (awake while queries come in).
+    powerSettingChanged();
 
     uint8_t low = 0;
     nvs::loadU8(kLowTxKey, low);  // the level that last worked (Auto mode)
-    lowTx_ = low != 0;
+    lowTx_ = low != 0 && s.txPower == tx::Auto;  // Custom always starts at its own level
     applyTxPower();
 
     char ssid[33];
@@ -109,15 +109,44 @@ esp_err_t WifiManager::begin()
 
 // ------------------------------------------------------------------ TX power
 
+// One level for the whole chip: the driver has no separate one for the setup AP.
 void WifiManager::applyTxPower()
 {
 #if CONFIG_SINKHOLE_WIFI_MAX_TX_POWER > 0
     esp_wifi_set_max_tx_power(CONFIG_SINKHOLE_WIFI_MAX_TX_POWER);  // pinned at build time
 #else
-    const uint8_t mode = cfg_.read([](const Settings& s) { return s.txPower; });
-    const bool low = mode == TxReduced || (mode == TxAuto && lowTx_);
-    esp_wifi_set_max_tx_power(low ? kReducedTxQdbm : kFullTxQdbm);
+    struct Pick {
+        uint8_t mode;
+        int8_t q;
+    };
+    const Pick p = cfg_.read([](const Settings& s) { return Pick{s.txPower, s.txQdbm}; });
+    esp_wifi_set_max_tx_power(tx::target(p.mode, p.q, lowTx_));
 #endif
+}
+
+void WifiManager::powerSettingChanged()
+{
+    const uint8_t mode = cfg_.read([](const Settings& s) { return s.powerSave; });
+    power::apply(mode);  // the radio follows from the DNS task's next tick
+}
+
+void WifiManager::txSettingChanged()
+{
+    // A new choice starts at its own level; Auto at the one that last worked.
+    uint8_t low = 0;
+    if (cfg_.read([](const Settings& s) { return s.txPower; }) == tx::Auto) nvs::loadU8(kLowTxKey, low);
+    lowTx_ = low != 0;
+    applyTxPower();
+}
+
+bool WifiManager::txReduced() const
+{
+    return lowTx_ && cfg_.read([](const Settings& s) { return s.txPower; }) == tx::Auto;
+}
+
+bool WifiManager::txFallback() const
+{
+    return lowTx_ && cfg_.read([](const Settings& s) { return s.txPower; }) == tx::Custom;
 }
 
 float WifiManager::txPowerDbm() const
@@ -128,8 +157,9 @@ float WifiManager::txPowerDbm() const
 
 void WifiManager::configureAp()
 {
-    char cfgSsid[33], cfgPass[65];
-    cfg_.read([&](const Settings& s) {
+    char cfgSsid[33];
+    char cfgPass[65];
+    cfg_.read([&cfgSsid, &cfgPass](const Settings& s) {
         copyStr(cfgSsid, s.apSsid);
         copyStr(cfgPass, s.apPass);
         return 0;
@@ -186,9 +216,12 @@ void WifiManager::applyIpConfig()
 {
     struct {
         bool staticIp;
-        uint32_t ipAddr, ipMask, ipGw, ipDns;
+        uint32_t ipAddr;
+        uint32_t ipMask;
+        uint32_t ipGw;
+        uint32_t ipDns;
     } s;
-    cfg_.read([&](const Settings& c) {
+    cfg_.read([&s](const Settings& c) {
         s = {c.staticIp, c.ipAddr, c.ipMask, c.ipGw, c.ipDns};
         return 0;
     });
@@ -414,7 +447,7 @@ esp_err_t WifiManager::scan(ScanResult* out, size_t max, size_t& count)
 
     for (uint16_t i = 0; i < n; i++) {
         const wifi_ap_record_t& r = raw_[i];
-        const char* ssid = reinterpret_cast<const char*>(r.ssid);
+        const auto* ssid = reinterpret_cast<const char*>(r.ssid);
         if (!ssid[0]) continue;
         size_t j = 0;
         while (j < count && strcmp(out[j].ssid, ssid) != 0) j++;
@@ -508,19 +541,22 @@ void WifiManager::handleEvent(esp_event_base_t base, int32_t id, void* data)
                                  reasonText(lastReason_), lastReason_.load(),
                                  static_cast<unsigned long>(attempts_));
 #if CONFIG_SINKHOLE_WIFI_MAX_TX_POWER == 0
-                    // Auto TX power: some boards (C3 SuperMini) can't hold a link at
-                    // full power. Every few failures, try the other level.
-                    if (attempts_ % kTxToggleAfter == 0 &&
-                        cfg_.read([](const Settings& s) { return s.txPower; }) == TxAuto) {
+                    // Some boards (C3 SuperMini) can't hold a link at full power, and a
+                    // custom level can be too low to reach the router. Every few
+                    // failures, Auto tries 8.5 dBm and Custom full power (then back).
+                    const uint8_t txMode = cfg_.read([](const Settings& s) { return s.txPower; });
+                    if (attempts_ % kTxToggleAfter == 0 && tx::fallsBack(txMode)) {
                         lowTx_ = !lowTx_;
                         applyTxPower();
-                        ESP_LOGW(TAG, "auto TX power: trying %s", lowTx_ ? "reduced (8.5 dBm)" : "full");
+                        const char* level = lowTx_ ? "full" : "the custom level";
+                        if (txMode == tx::Auto) level = lowTx_ ? "reduced (8.5 dBm)" : "full";
+                        ESP_LOGW(TAG, "%s TX power: trying %s", tx::name(txMode), level);
                     }
 #endif
                 }
                 // A pending timer means an attempt is already on its way (connectSoon);
-        // during a scan, scan() restarts the attempt itself.
-        if (configured_ && !scanning_ && !esp_timer_is_active(retryTimer_)) scheduleRetry();
+                // during a scan, scan() restarts the attempt itself.
+                if (configured_ && !scanning_ && !esp_timer_is_active(retryTimer_)) scheduleRetry();
                 updateAp();  // never leave the device unreachable
                 if (was && !ethUp_ && listener_) listener_(listenerCtx_, false);
                 break;
@@ -582,10 +618,12 @@ void WifiManager::handleEvent(esp_event_base_t base, int32_t id, void* data)
         char ip[16];
         formatIp4(staIp_, ip);
         ESP_LOGI(TAG, "uplink up, ip %s, tx %.1f dBm", ip, txPowerDbm());
-        // Remember which level worked so the next boot starts there.
-        uint8_t stored = 0;
-        nvs::loadU8(kLowTxKey, stored);
-        if ((stored != 0) != lowTx_) nvs::saveU8(kLowTxKey, lowTx_ ? 1 : 0);
+        // Auto: remember which level worked so the next boot starts there.
+        if (cfg_.read([](const Settings& s) { return s.txPower; }) == tx::Auto) {
+            uint8_t stored = 0;
+            nvs::loadU8(kLowTxKey, stored);
+            if ((stored != 0) != lowTx_) nvs::saveU8(kLowTxKey, lowTx_ ? 1 : 0);
+        }
         updateAp();
         if (listener_) listener_(listenerCtx_, true);
     }
@@ -631,17 +669,19 @@ void WifiManager::onEthernet(bool up, const esp_netif_ip_info_t* info)
 
 WifiStatus WifiManager::status() const
 {
+    using enum LinkState;
     WifiStatus s{};
     if (ethUp_ || connected_)
-        s.state = LinkState::Connected;
+        s.state = Connected;
     else if (!configured_)
-        s.state = LinkState::NotConfigured;
+        s.state = NotConfigured;
     else
-        s.state = attempts_ ? LinkState::Failed : LinkState::Connecting;
+        s.state = attempts_ ? Failed : Connecting;
     s.lastReason = lastReason_;
     s.attempts = attempts_;
-    const uint32_t now = uptimeSeconds(), at = retryAt_;
-    s.nextRetryS = (s.state == LinkState::Failed && at > now) ? at - now : 0;
+    const uint32_t now = uptimeSeconds();
+    const uint32_t at = retryAt_;
+    s.nextRetryS = (s.state == Failed && at > now) ? at - now : 0;
     s.apOn = apOn_;
     s.apClients = apClients_;
     const uint32_t f = forcedUntil_;
@@ -651,10 +691,11 @@ WifiStatus WifiManager::status() const
 
 const char* WifiManager::stateText(LinkState s)
 {
+    using enum LinkState;
     switch (s) {
-        case LinkState::NotConfigured: return "not configured";
-        case LinkState::Connecting: return "connecting";
-        case LinkState::Connected: return "connected";
+        case NotConfigured: return "not configured";
+        case Connecting: return "connecting";
+        case Connected: return "connected";
         default: return "retrying";
     }
 }

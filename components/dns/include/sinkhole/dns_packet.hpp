@@ -37,7 +37,8 @@ inline bool parseQuery(const uint8_t* pkt, size_t len, Question& q)
     if (((pkt[2] >> 3) & 0x0F) != 0) return false;  // opcode must be QUERY
     if (rd16(pkt + 4) < 1) return false;          // QDCOUNT
 
-    size_t i = kHeaderLen, o = 0;
+    size_t i = kHeaderLen;
+    size_t o = 0;
     while (i < len) {
         uint8_t l = pkt[i++];
         if (l == 0) break;
@@ -71,7 +72,11 @@ inline size_t buildBlocked(uint8_t* buf, size_t cap, const Question& q)
     wr16(buf + 8, 0);                                              // NSCOUNT
     wr16(buf + 10, 0);                                             // ARCOUNT
 
-    size_t rdlen = q.qtype == kTypeA ? 4 : (q.qtype == kTypeAAAA ? 16 : 0);
+    size_t rdlen = 0;
+    if (q.qtype == kTypeA)
+        rdlen = 4;
+    else if (q.qtype == kTypeAAAA)
+        rdlen = 16;
     if (!rdlen || q.end + 12 + rdlen > cap) {
         wr16(buf + 6, 0);
         return q.end;
@@ -132,10 +137,12 @@ inline size_t skipName(const uint8_t* pkt, size_t len, size_t i)
 }
 
 // Calls fn(ttlPtr, type) for every resource record (answer, authority,
-// additional). Returns false if the packet is malformed.
-template <typename F>
-inline bool forEachRecord(uint8_t* pkt, size_t len, size_t questionEnd, F&& fn)
+// additional). Returns false if the packet is malformed. A const packet
+// gives fn a const pointer (read-only walk).
+template <typename Byte, typename F>
+inline bool forEachRecord(Byte* pkt, size_t len, size_t questionEnd, F&& fn)
 {
+    static_assert(sizeof(Byte) == 1, "a DNS packet is bytes");
     // 0 = the question didn't parse: don't read the header as records.
     if (questionEnd < kHeaderLen || questionEnd > len) return false;
     const unsigned total = rd16(pkt + 6) + rd16(pkt + 8) + rd16(pkt + 10);

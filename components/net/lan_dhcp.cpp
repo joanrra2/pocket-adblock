@@ -24,15 +24,24 @@ constexpr const char* TAG = "lan-dhcp";
 
 // Shared with the lwIP hooks below (one server per device).
 struct Diag {
-    std::atomic<const struct netif*> served{nullptr};  // set while running
-    std::atomic<uint32_t> discovers{0}, requests{0}, others{0};
-    std::atomic<uint32_t> offers{0}, acks{0}, naks{0};
-    std::atomic<uint32_t> leases{0}, lastIp{0};
+    std::atomic<struct netif*> served{nullptr};  // set while running
+    std::atomic<uint32_t> discovers{0};
+    std::atomic<uint32_t> requests{0};
+    std::atomic<uint32_t> others{0};
+    std::atomic<uint32_t> offers{0};
+    std::atomic<uint32_t> acks{0};
+    std::atomic<uint32_t> naks{0};
+    std::atomic<uint32_t> leases{0};
+    std::atomic<uint32_t> lastIp{0};
 };
 Diag g;
 
 // DHCP message types (RFC 2132 option 53) and lwIP's parse results.
-constexpr uint8_t kDiscover = 1, kOffer = 2, kRequest = 3, kAck = 5, kNak = 6;
+constexpr uint8_t kDiscover = 1;
+constexpr uint8_t kOffer = 2;
+constexpr uint8_t kRequest = 3;
+constexpr uint8_t kAck = 5;
+constexpr uint8_t kNak = 6;
 const char* stateName(int16_t s)
 {
     switch (s) {
@@ -61,10 +70,14 @@ void onLease(void*, uint8_t ip[4], uint8_t mac[6])
 
 const char* LanDhcp::checkPool(const Options& o)
 {
-    const uint32_t ip = ntohl(o.ip), mask = ntohl(o.mask), gw = ntohl(o.gw);
-    const uint32_t first = ntohl(o.first), last = ntohl(o.last);
+    const uint32_t ip = ntohl(o.ip);
+    const uint32_t mask = ntohl(o.mask);
+    const uint32_t gw = ntohl(o.gw);
+    const uint32_t first = ntohl(o.first);
+    const uint32_t last = ntohl(o.last);
     if (mask == 0 || ((~mask + 1) & ~mask) != 0 || ~mask < 3) return "this device's netmask can't hold a pool";
-    const uint32_t net = ip & mask, bcast = net | ~mask;
+    const uint32_t net = ip & mask;
+    const uint32_t bcast = net | ~mask;
     if ((first & mask) != net || (last & mask) != net) return "pool must be in this device's network";
     if (first > last) return "first address must not be after the last one";
     if (first == net || last == bcast) return "pool must not include the network or broadcast address";
@@ -85,7 +98,7 @@ esp_err_t LanDhcp::startInLwip(void* ctx)
     if (!nif) return ESP_ERR_INVALID_STATE;
     auto* d = static_cast<dhcps_t*>(self->dhcps_);
     const uint8_t idx = netif_get_index(nif);
-    const struct netif* served = g.served.load();
+    struct netif* served = g.served.load();
     self->restarted_ = false;
     if (d && served == nif && idx == self->servedIdx_ && self->opt_ == self->want_) return ESP_OK;
 
@@ -95,7 +108,7 @@ esp_err_t LanDhcp::startInLwip(void* ctx)
         self->dhcps_ = d;
     }
     // A second dhcps_start without a stop would arm a second lease timer.
-    if (served) dhcps_stop(d, const_cast<struct netif*>(served));
+    if (served) dhcps_stop(d, served);
     g.served = nullptr;
 
     const Options& o = self->want_;
@@ -130,9 +143,9 @@ esp_err_t LanDhcp::stopInLwip(void* ctx)
 {
     auto* self = static_cast<LanDhcp*>(ctx);
     auto* d = static_cast<dhcps_t*>(self->dhcps_);
-    const struct netif* served = g.served.load();
+    struct netif* served = g.served.load();
     g.served = nullptr;
-    if (d && served) dhcps_stop(d, const_cast<struct netif*>(served));
+    if (d && served) dhcps_stop(d, served);
     return ESP_OK;
 }
 
@@ -179,7 +192,8 @@ esp_err_t LanDhcp::start(esp_netif_t* sta, const Options& o)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "DHCP server failed to start: %s", esp_err_to_name(err));
     } else if (restarted_) {
-        char a[16], b[16];
+        char a[16];
+        char b[16];
         formatIp4(o.first, a);
         formatIp4(o.last, b);
         ESP_LOGI(TAG, "DHCP server on, pool %s - %s, lease %u min", a, b, o.leaseMinutes);

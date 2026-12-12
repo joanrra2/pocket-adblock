@@ -167,7 +167,7 @@ void DotProxy::run()
         tlsFd = -1;
         connected_ = false;
     };
-    auto connect = [&]() -> bool {
+    auto connect = [&]() {
         {
             LockGuard g(mu_);
             copyStr(host, host_);

@@ -194,7 +194,10 @@ struct MqttHooks {
 class MqttBridge {
 public:
     MqttBridge(Config& cfg, WolService& wol, const MqttHooks& hooks) : cfg_(cfg), wol_(wol), hooks_(hooks) {}
-    esp_err_t start();  // no-op when no broker URI is configured
+    esp_err_t start();  // sets the client up; no-op when no broker URI is configured
+    // Connects, once: on the uplink's first address (any task). Before it the
+    // broker's name can't be looked up, and the attempt only logs errors.
+    void uplinkUp();
     bool connected() const { return connected_; }
 
     // Host state / wake result publishers (the app calls them; ctx = the bridge).
@@ -221,7 +224,8 @@ private:
     Config& cfg_;
     WolService& wol_;
     MqttHooks hooks_;
-    void* client_ = nullptr;  // esp_mqtt_client_handle_t
+    std::atomic<void*> client_{nullptr};  // esp_mqtt_client_handle_t
+    std::atomic<bool> started_{false};     // esp_mqtt_client_start called
     TaskHandle_t task_ = nullptr;  // the publisher task
     std::atomic<bool> connected_{false};
     // Set by the MQTT task on connect, done by the publisher task.

@@ -2,7 +2,7 @@
 // Web UI + JSON API on :80 (both on the LAN and on the device's own AP).
 //
 // Security model (LAN trust boundary, plain HTTP like the original project):
-//   - every /api/* call needs HTTP Basic auth (admin user/password)
+//   - every /api/ call needs HTTP Basic auth (admin user/password)
 //   - every POST also needs "X-Requested-With: sinkhole", which a cross-site
 //     <img>/<form> cannot add, so cached Basic credentials can't be CSRF'd.
 //   - the password is checked against a PBKDF2 hash; a good Authorization

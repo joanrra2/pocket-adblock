@@ -35,7 +35,7 @@ struct __attribute__((packed)) IcmpEcho {
 
 uint16_t inetChecksum(const void* data, size_t len)
 {
-    const uint8_t* p = static_cast<const uint8_t*>(data);
+    const auto* p = static_cast<const uint8_t*>(data);
     uint32_t sum = 0;
     for (size_t i = 0; i + 1 < len; i += 2) sum += static_cast<uint32_t>(p[i] << 8 | p[i + 1]);
     if (len & 1) sum += static_cast<uint32_t>(p[len - 1] << 8);

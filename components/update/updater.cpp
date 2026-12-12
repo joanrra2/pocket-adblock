@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -8,6 +9,7 @@
 #include "sdkconfig.h"
 #include "sinkhole/events.hpp"
 #include "sinkhole/memory.hpp"
+#include "sinkhole/power.hpp"
 #include "sinkhole/text.hpp"
 #include "sinkhole/updaters.hpp"
 
@@ -37,7 +39,7 @@ bool smallerList(const char* url, char* out, size_t cap)
     const char* name = strrchr(url, '/');
     if (!name) return false;
     name++;
-    for (size_t i = 0; i + 1 < sizeof(kListSizes) / sizeof(kListSizes[0]); i++) {
+    for (size_t i = 0; i + 1 < std::size(kListSizes); i++) {
         if (strcmp(name, kListSizes[i]) != 0) continue;
         const int n = snprintf(out, cap, "%.*s%s", static_cast<int>(name - url), url, kListSizes[i + 1]);
         return n > 0 && static_cast<size_t>(n) < cap;
@@ -194,15 +196,15 @@ int Updater::compareVersions(const char* a, const char* b)
         char* ea;
         char* eb;
         const long x = strtol(a, &ea, 10);
-        const long y = strtol(b, &eb, 10);
-        if (x != y) return x < y ? -1 : 1;
+        if (const long y = strtol(b, &eb, 10); x != y) return x < y ? -1 : 1;
         a = *ea == '.' ? ea + 1 : ea;
         b = *eb == '.' ? eb + 1 : eb;
         if (*ea != '.' && *eb != '.') break;
     }
     // Same numbers: a pre-release ("0.2.1-dev", "-rc1") is older than the
     // release itself, as in semver.
-    const bool preA = *a == '-', preB = *b == '-';
+    const bool preA = *a == '-';
+    const bool preB = *b == '-';
     if (preA != preB) return preA ? -1 : 1;
     return 0;
 }
@@ -238,7 +240,7 @@ bool Updater::blocklistDue()
         uint16_t hours;
         bool hasUrl;
     } c;
-    cfg_.read([&](const Settings& s) {
+    cfg_.read([&c](const Settings& s) {
         c = {s.updateHours, s.blocklistUrl[0] != '\0'};
         return 0;
     });
@@ -294,13 +296,14 @@ Updater::ListFetch Updater::downloadList(const char* url, char* why, size_t whyL
                  static_cast<unsigned long>(store_.tooBigCount()),
                  static_cast<unsigned long>(store_.info().capacity));
     store_.abortWrite();
-    return same ? ListFetch::Unchanged : tooBig ? ListFetch::TooBig : ListFetch::Failed;
+    if (same) return ListFetch::Unchanged;
+    return tooBig ? ListFetch::TooBig : ListFetch::Failed;
 }
 
 void Updater::fetchBlocklist()
 {
     char url[sizeof(Settings::blocklistUrl)];
-    cfg_.read([&](const Settings& s) { return copyStr(url, s.blocklistUrl); });
+    cfg_.read([&url](const Settings& s) { return copyStr(url, s.blocklistUrl); });
     if (!url[0]) {
         report(false, "no blocklist URL configured", 0);
         return;
@@ -361,7 +364,7 @@ void Updater::fetchBlocklist()
 void Updater::checkFirmware()
 {
     char url[sizeof(Settings::fwManifestUrl)];
-    cfg_.read([&](const Settings& s) { return copyStr(url, s.fwManifestUrl); });
+    cfg_.read([&url](const Settings& s) { return copyStr(url, s.fwManifestUrl); });
     char why[96] = "";
     uint32_t bytes = 0;
     BufferSink sink{manifest_, sizeof(manifest_) - 1, 0};
@@ -378,7 +381,8 @@ void Updater::checkFirmware()
                            : ESP_ERR_INVALID_ARG;
     manifest_[sink.len] = '\0';
 
-    char latest[24] = "", image[sizeof(fwUrl_)] = "";
+    char latest[24] = "";
+    char image[sizeof(fwUrl_)] = "";
     if (err == ESP_OK && !jsonString(manifest_, "version", latest, sizeof(latest))) {
         err = ESP_ERR_INVALID_RESPONSE;
         snprintf(why, sizeof(why), "manifest has no version");
@@ -468,6 +472,9 @@ esp_err_t Updater::httpGet(const char* url, Sink sink, void* ctx, char* why, siz
         snprintf(why, whyLen, "http client init failed");
         return ESP_ERR_NO_MEM;
     }
+    // Full clock for the handshake and the flash writes: the TLS session (and
+    // its RAM) is over sooner.
+    power::beginWork();
 
     esp_err_t result = ESP_FAIL;
     int status = 0;
@@ -514,6 +521,7 @@ esp_err_t Updater::httpGet(const char* url, Sink sink, void* ctx, char* why, siz
 done:
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
+    power::endWork();
     return result;
 }
 

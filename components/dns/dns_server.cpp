@@ -12,6 +12,7 @@
 #include "sinkhole/dns_packet.hpp"
 #include "sinkhole/dot_proxy.hpp"
 #include "sinkhole/perf.hpp"
+#include "sinkhole/power.hpp"
 
 namespace sinkhole {
 
@@ -28,7 +29,8 @@ constexpr TickType_t kTimeout = pdMS_TO_TICKS(CONFIG_SINKHOLE_DNS_UPSTREAM_TIMEO
 constexpr int kDrain = 16;  // datagrams per socket per select() wake
 constexpr uint32_t kLocalTtl = 60;  // local names: short, so edits show up quickly
 constexpr uint32_t kSafeTtl = 300;
-constexpr uint32_t kSafeRefreshS = 6 * 3600, kSafeRetryS = 60;
+constexpr uint32_t kSafeRefreshS = 6 * 3600;
+constexpr uint32_t kSafeRetryS = 60;
 
 // Non-blocking: select() can report a socket readable with nothing to read,
 // and a blocking recvfrom() would then hold the DNS task until the next
@@ -113,12 +115,14 @@ void DnsServer::run()
         timeval tv{0, 100 * 1000};  // also drives expiry
         int n = select(maxFd + 1, &rd, nullptr, nullptr, &tv);
         if (n > 0) {
+            power::busy();  // full CPU clock while queries come in
             // Replies first: they free pending slots.
             if (FD_ISSET(upstreamSock_, &rd)) drainUpstream();
             if (FD_ISSET(serverSock_, &rd)) drainClients(serverSock_);
             if (server6Sock_ >= 0 && FD_ISSET(server6Sock_, &rd)) drainClients(server6Sock_);
         }
         expirePending();
+        power::tick();  // back to the low clock after a quiet second
         if (flushCache_.exchange(false)) cache_.clear();
         refreshSafeTargets();
     }
@@ -185,7 +189,8 @@ bool DnsServer::onClientPacket(int sock, int flags)
     }
     SINKHOLE_PERF_MARK(lap, perf::Client);
     if (captive_ && !v6) {
-        const uint32_t apIp = apIp_, mask = apMask_;
+        const uint32_t apIp = apIp_;
+        const uint32_t mask = apMask_;
         if (apIp && (clientIp & mask) == (apIp & mask)) {
             reply(from, false, buf_, dns::buildCaptive(buf_, sizeof(buf_), q, apIp));
             return true;
