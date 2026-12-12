@@ -131,6 +131,8 @@ const WebServer::Route WebServer::kRoutes[] = {
     {"/api/records", HTTP_POST, &WebServer::postRecords, true},
     {"/api/blocking", HTTP_POST, &WebServer::postBlocking, true},
     {"/api/ban", HTTP_POST, &WebServer::postBan, true},
+    {"/api/newdevices", HTTP_GET, &WebServer::getNewDevices, true},
+    {"/api/newdevices", HTTP_POST, &WebServer::postNewDevices, true},
     {"/api/settings", HTTP_GET, &WebServer::getSettings, true},
     {"/api/settings", HTTP_POST, &WebServer::postSettings, true},
     {"/api/wifi", HTTP_POST, &WebServer::postWifi, true},

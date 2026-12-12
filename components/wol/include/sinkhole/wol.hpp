@@ -205,6 +205,8 @@ public:
     static void onHostResult(void* ctx, const char* name, const char* result);
     // Queues the clearing of a removed host's topics (any task; ctx = the bridge).
     static void onHostRemoved(void* ctx, const char* name);
+    // A device never seen before joined: {"ip":..,"mac":..,"name":..} on <prefix>/new_device (not retained).
+    static void onNewDevice(void* ctx, const char* json);
 
 private:
     static void onEvent(void* arg, const char* base, int32_t id, void* data);  // NOSONAR esp_event handler signature
