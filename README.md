@@ -210,6 +210,9 @@ DNS over TLS, or an `https://` address for DNS over HTTPS:
 - **HTTP/2-only providers:** Quad9 and Mullvad only offer DNS over HTTPS over HTTP/2,
   too heavy for this chip. They answer `505`, and the overview says so: use them with
   DNS over TLS.
+- **Certificates:** checked against the roots built into the firmware (ESP-IDF's
+  common list, plus SSL.com's for Cloudflare). Chains whose root comes cross-signed
+  by an older one, as Google's does, are accepted when the newer root is in that list.
 - **No plain backup:** while encryption is on there is none, so nothing leaks in clear.
   The provider's own address is looked up once through the plain upstream.
 - **Memory:** about 26 KB of internal RAM while connected (it closes after 2 minutes
