@@ -9,6 +9,7 @@
 #include "sinkhole/domain_filter.hpp"
 #include "sinkhole/domain_list.hpp"
 #include "sinkhole/known_devices.hpp"
+#include "sinkhole/internet_monitor.hpp"
 #include "sinkhole/lan_dhcp.hpp"
 #include "sinkhole/notifier.hpp"
 #include "sinkhole/stats.hpp"
@@ -72,6 +73,8 @@ private:
     History history_;
     void startHistory();
     void startSchedules();
+    InternetMonitor inet_;
+    void startInternetMonitor();
     WebServer web_;
 };
 
