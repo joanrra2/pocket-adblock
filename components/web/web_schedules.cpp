@@ -79,8 +79,12 @@ esp_err_t WebServer::postSchedules(httpd_req_t* req)
         return err == ESP_OK ? sendOk(req) : sendNotSaved(req);
     }
     if (strcmp(action.data(), "tz") == 0) {
-        std::array<char, Schedules::kTzMax + 1> tz{};
-        field(form.data(), "tz", tz.data(), tz.size());
+        // Read as sent: URL-encoded, so up to 3 bytes per character ("<+0545>"
+        // arrives as "%3C%2B0545%3E"). Never truncated quietly: too long is an error.
+        std::array<char, Schedules::kTzMax * 3> tz{};
+        const bool got = field(form.data(), "tz", tz.data(), tz.size());
+        if ((!got && tz[0]) || strnlen(tz.data(), tz.size()) >= Schedules::kTzMax)
+            return sendError(req, "400 Bad Request", "time zone too long");
         if (!Schedules::validTimeZone(tz.data())) return sendError(req, "400 Bad Request", "not a valid time zone");
         if (d_.cfg.modify([&tz](Settings& s) { copyStr(s.tz, tz.data()); }) != ESP_OK) return sendNotSaved(req);
         Schedules::applyTimeZone(tz.data());
