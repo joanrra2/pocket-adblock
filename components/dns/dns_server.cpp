@@ -210,6 +210,16 @@ bool DnsServer::onClientPacket(int sock, int flags)
     }
     const uint32_t forwardTo = local ? localIp : 0;  // forward rule: that server only
 
+    // Device schedule ("no Internet 22:00-07:00"): every other name is blocked,
+    // per-device "no blocking" and a paused filter included.
+    if (schedules_ && schedules_->blocks(clientIp)) {
+        counters_.blocked++;
+        clients_.record(slot, true);
+        log_.add(client, q.name, true);
+        reply(from, v6, buf_, dns::buildBlocked(buf_, sizeof(buf_), q));
+        return true;
+    }
+
     // SafeSearch: search hostnames get the provider's safe endpoint (A only;
     // NODATA for AAAA etc. so clients use it). Stays on while blocking is paused.
     if (const uint8_t ss = forwardTo ? 0 : safe_.load()) {

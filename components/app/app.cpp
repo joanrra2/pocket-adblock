@@ -24,7 +24,7 @@ constexpr uint64_t kHealthyAfterUs = 60ULL * 1000 * 1000;
 
 App::App()
     : web_(WebDeps{config_, wifi_, store_, custom_, allow_, filter_, clients_, queryLog_, counters_,
-                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_,
+                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_, schedules_,
 #if CONFIG_SINKHOLE_NOTIFY
                    &notifier_,
 #else
@@ -59,6 +59,9 @@ void App::start()
     custom_.load();
     allow_.load();
     clients_.load();
+    Schedules::applyTimeZone(s.tz);
+    schedules_.load();
+    dns_.setSchedules(&schedules_);
     names_.load();
     queryLog_.begin();
     filter_.setEnabled(s.blocking);
@@ -89,6 +92,7 @@ void App::start()
     led_.start(&App::ledState, this);
 
     startHistory();
+    startSchedules();
     startRollbackGuard();
     ESP_LOGI(TAG, "ready");
 }
@@ -419,6 +423,17 @@ void App::startHistory()
     esp_timer_handle_t t = nullptr;
     if (esp_timer_create(&args, &t) == ESP_OK)
         esp_timer_start_periodic(t, static_cast<uint64_t>(History::kSlotSeconds) * 1000 * 1000);
+}
+
+// Device schedules start and end on the minute: look every 15 s.
+void App::startSchedules()
+{
+    esp_timer_create_args_t args{};
+    args.name = "schedules";
+    args.arg = this;
+    args.callback = [](void* arg) { static_cast<App*>(arg)->schedules_.tick(); };
+    esp_timer_handle_t t = nullptr;
+    if (esp_timer_create(&args, &t) == ESP_OK) esp_timer_start_periodic(t, 15ULL * 1000 * 1000);
 }
 
 // A freshly flashed image boots as PENDING_VERIFY. If it still runs and the DNS

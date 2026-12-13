@@ -22,6 +22,8 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   forced into safe mode for every device, using each provider's official safe endpoint
   (looked up through the upstream every 6 h, since addresses change). Stays on when
   ad blocking is paused.
+- **Schedules**: no Internet for a device, or for all of them, on the days and hours you
+  pick ("the kids' tablets, 22:00-07:00"), in your own time zone.
 - **DNS answer cache** (4096 entries in PSRAM on boards that have it; 90 in ~17 KB of internal RAM
   otherwise, sized for real answers: 97% are 160 bytes or less).
   Answers with TTL 0 or a few seconds (some resolvers, Quad9 at times, send them) are still
@@ -253,6 +255,24 @@ so it follows the device when its IP changes; up to 32, included in backups), el
 local name above that points at its IP, else the hostname it sent with its DHCP request
 when this device is the network's DHCP server. Fixed DHCP addresses (reservations) stay
 a job for the router: its DHCP server does them, and this one hands out a pool only.
+
+### Schedules
+
+*Devices → Schedules* takes the Internet away on the days and hours you pick, for one
+device or for every device: "the kids' tablets, Sunday to Thursday, 22:00-07:00". While a
+schedule applies, every name the device looks up gets the blocked answer, even with its
+own **No blocking** rule or with blocking paused; its own local names still answer.
+
+- **Time:** from NTP, in the time zone chosen in the same card (the page suggests the
+  browser's). Until the clock is set, no schedule applies, so a device that can't reach
+  NTP never locks anybody out.
+- **Past midnight:** a span whose end is earlier than its start runs into the next
+  morning and belongs to the day it starts on: "Friday 22:00-07:00" ends on Saturday at
+  07:00. The same time for start and end means the whole day.
+- **Which device:** by IPv4 address, like **Block all**, so give the device a fixed
+  address (a reservation on your router) if it changes. Only *Every device* also covers
+  clients that ask over IPv6.
+- Up to 16 schedules, kept across restarts and included in backups.
 
 ### Away from home (Tailscale)
 
