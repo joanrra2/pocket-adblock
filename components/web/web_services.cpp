@@ -18,7 +18,12 @@ esp_err_t WebServer::getServices(httpd_req_t* req)
     j.beginObject().num("max", ServiceRules::kMax).beginArray("services");
     for (const auto& s : services::kServices) j.beginObject().str("id", s.id).str("name", s.name).endObject();
     j.endArray().beginArray("rules");
-    for (size_t i = 0; i < n; i++) j.beginObject().ip("ip", rules[i].ip).num("mask", rules[i].mask).endObject();
+    for (size_t i = 0; i < n; i++) {
+        j.beginObject();
+        if (rules[i].ip) j.ip("ip", rules[i].ip);
+        else j.str("ip", "all");  // the every-device rule: same word the POST takes
+        j.num("mask", rules[i].mask).endObject();
+    }
     j.endArray().endObject();
     return j.finish();
 }

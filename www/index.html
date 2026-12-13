@@ -664,14 +664,14 @@ async function loadDash(){
 async function loadLists(){L=await api('/api/lists');renderLists();loadSvcs().catch(()=>{})}
 // Block services: SV is /api/services, SVC the devices seen. Mask bit i = SV.services[i].
 let SV={services:[],rules:[]},SVC=[],svcDirty=false;  // svcDirty: ticks not saved yet
-const svcRule=ip=>SV.rules.find(r=>r.ip==(ip=='all'?'0.0.0.0':ip));
-const svcWho=ip=>ip=='0.0.0.0'?tr('Every device'):(SVC.find(x=>x.ip==ip)||{}).name||ip;
+const svcRule=ip=>SV.rules.find(r=>r.ip==ip);
+const svcWho=ip=>ip=='all'?tr('Every device'):(SVC.find(x=>x.ip==ip)||{}).name||ip;
 const svcNames=m=>SV.services.filter((s,i)=>m>>i&1).map(s=>s.name).join(', ');
 async function loadSvcs(){
  const f=$('form[data-f="svc"]');
  const[s,c]=await Promise.all([api('/api/services'),api('/api/clients').catch(()=>[])]);SV=s;SVC=c;
  $('#svcrules').innerHTML=s.rules.length?s.rules.map(r=>`<div><span class="dot x"></span><div class="g"><b>${esc(svcWho(r.ip))}</b><br><span class="k">${esc(svcNames(r.mask))}</span></div></div>`).join(''):'<div class="mu">'+tr('Nothing blocked yet')+'</div>';
- const ips=[...new Set([...c.filter(x=>!x.v6).map(x=>x.ip),...s.rules.map(r=>r.ip).filter(ip=>ip!='0.0.0.0')])];
+ const ips=[...new Set([...c.filter(x=>!x.v6).map(x=>x.ip),...s.rules.map(r=>r.ip).filter(ip=>ip!='all')])];
  const sel=f.ip,keep=sel.value||'all';
  sel.innerHTML=`<option value="all">${tr('Every device')}</option>`+ips.map(ip=>{const nm=(c.find(x=>x.ip==ip)||{}).name;return `<option value="${ip}">${esc(nm?nm+' ('+ip+')':ip)}</option>`}).join('');
  sel.value=ips.includes(keep)?keep:'all';
