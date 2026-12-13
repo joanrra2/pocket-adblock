@@ -179,13 +179,16 @@ menu "DNS Sinkhole"
             Recommended: boards with PSRAM.
 
     config SINKHOLE_DNS_OVER_TLS
-        bool "Encrypted upstream: DNS over TLS (uses ~40 KB RAM)"
+        bool "Encrypted upstream: DNS over TLS or HTTPS (uses ~40 KB RAM)"
         default n
+        select MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY
         help
-            Adds Settings -> Upstream DNS -> "Encrypt with DNS over TLS": allowed
-            queries go to the provider over one TLS connection (port 853), so the
-            ISP can't read or change them. Costs ~40 KB of RAM for the TLS session
-            while connected, plus a 6 KB task stack.
+            Adds Settings -> Upstream DNS -> "Encrypt": allowed queries go to the
+            provider over one TLS connection (DNS over TLS, port 853, or DNS over
+            HTTPS, port 443), so the ISP can't read or change them. Costs ~40 KB of
+            RAM for the TLS session while connected, plus a 7 KB task stack.
+            Also turns on cross-signed chain checks (~700 B more during a
+            handshake): Google's DNS sends its root cross-signed by a retired one.
             Recommended: boards with PSRAM (ESP32-S3 / WROVER). Not recommended on
             the ESP32-C3: it needs that RAM for HTTPS updates.
 

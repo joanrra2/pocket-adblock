@@ -14,3 +14,4 @@ test_logic
 test_logic.exe
 keys/
 *.pem
+!certs/extra_roots.pem

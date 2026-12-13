@@ -13,6 +13,7 @@
 #include "esp_tls.h"
 #include "lwip/sockets.h"
 #include "sinkhole/dns_packet.hpp"
+#include "sinkhole/doh.hpp"
 #endif
 
 namespace sinkhole {
@@ -157,6 +158,14 @@ void DotProxy::run()
     sockaddr_in replyTo{};  // the DNS server's upstream socket
     static uint8_t buf[2 + 1536];
     char host[64];
+    // DoH (host_ is an https:// address): the TLS name, the path, the request
+    // being sent and the answer parser. Static: this task only.
+    bool https = false;
+    static char tlsHost[64];
+    static char path[64];
+    static uint8_t request[1536 + 320];
+    static doh::Parser parser;
+    uint32_t statusLogged = 0;
     uint32_t bootstrap = 0;
     uint32_t lastActivity = 0;
     uint32_t lowMemoryLogged = 0;
@@ -174,6 +183,13 @@ void DotProxy::run()
             bootstrap = bootstrap_;
         }
         if (!host[0]) return false;
+        https = doh::isUrl(host);
+        if (https) {
+            if (!doh::parseUrl(host, tlsHost, sizeof(tlsHost), path, sizeof(path))) return false;
+        } else {
+            copyStr(tlsHost, host);
+        }
+        const int port = https ? 443 : 853;
         // Low on internal RAM: no TLS answer for this query (a backup server,
         // when set, still answers it; the client retries otherwise).
         if (!tlsRoom()) {
@@ -188,12 +204,12 @@ void DotProxy::run()
         // Connect to the address, check the certificate (and send SNI) for the name.
         std::array<char, 16> addr{};
         uint32_t ip = 0;
-        if (parseIp4(host, ip)) {
-            copyStr(addr.data(), addr.size(), host);
-        } else if (bootstrap && resolveA(host, sizeof(host), bootstrap, ip)) {
+        if (parseIp4(tlsHost, ip)) {
+            copyStr(addr.data(), addr.size(), tlsHost);
+        } else if (bootstrap && resolveA(tlsHost, sizeof(tlsHost), bootstrap, ip)) {
             formatIp4(ip, addr.data());
         } else {
-            ESP_LOGW(TAG, "could not look up %s", host);
+            ESP_LOGW(TAG, "could not look up %s", tlsHost);
             esp_tls_conn_destroy(tls);
             tls = nullptr;
             return false;
@@ -202,9 +218,11 @@ void DotProxy::run()
         cfg.crt_bundle_attach = esp_crt_bundle_attach;
         cfg.timeout_ms = 4000;
         cfg.non_block = false;
-        cfg.common_name = host;
-        if (esp_tls_conn_new_sync(addr.data(), static_cast<int>(strnlen(addr.data(), addr.size())), 853, &cfg, tls) != 1) {
-            ESP_LOGW(TAG, "connect to %s:853 failed", host);
+        cfg.common_name = tlsHost;
+        static const char* kAlpn[] = {"http/1.1", nullptr};  // DoH: never HTTP/2
+        if (https) cfg.alpn_protos = kAlpn;
+        if (esp_tls_conn_new_sync(addr.data(), static_cast<int>(strnlen(addr.data(), addr.size())), port, &cfg, tls) != 1) {
+            ESP_LOGW(TAG, "connect to %s:%d failed", tlsHost, port);
             esp_tls_conn_destroy(tls);
             tls = nullptr;
             return false;
@@ -214,7 +232,8 @@ void DotProxy::run()
         setsockopt(tlsFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         connected_ = true;
         connects_++;
-        ESP_LOGI(TAG, "connected to %s:853", host);
+        parser.reset();
+        ESP_LOGI(TAG, "connected to %s:%d%s", tlsHost, port, https ? " (DNS over HTTPS)" : "");
         return true;
     };
 
@@ -247,7 +266,15 @@ void DotProxy::run()
                 // One retry on a fresh connection: providers close idle ones.
                 for (int attempt = 0; attempt < 2; attempt++) {
                     if (!tls && !connect()) break;
-                    if (writeAll(tls, buf, static_cast<size_t>(len) + 2)) {
+                    // DoT: length-prefixed; DoH: an HTTP request around the query.
+                    const uint8_t* out = buf;
+                    size_t outLen = static_cast<size_t>(len) + 2;
+                    if (https) {
+                        out = request;
+                        outLen = doh::buildRequest(request, sizeof(request), tlsHost, path, buf + 2, static_cast<size_t>(len));
+                        if (!outLen) break;
+                    }
+                    if (writeAll(tls, out, outLen)) {
                         queries_++;
                         lastActivity = uptimeSeconds();
                         break;
@@ -255,6 +282,41 @@ void DotProxy::run()
                     disconnect();
                 }
             }
+        }
+
+        if (tls && https && (pending || (tlsFd >= 0 && FD_ISSET(tlsFd, &rd)))) {
+            // DoH: whatever arrived goes through the parser; answers come in order.
+            static uint8_t chunk[512];
+            const ssize_t r = esp_tls_conn_read(tls, chunk, sizeof(chunk));
+            if (r <= 0) {
+                disconnect();  // closed by the server (or error): reopen on demand
+                continue;
+            }
+            lastActivity = uptimeSeconds();
+            bool drop = false;
+            for (size_t off = 0; off < static_cast<size_t>(r) && !drop;) {
+                size_t used = 0;
+                const doh::Parser::Event e = parser.feed(chunk + off, static_cast<size_t>(r) - off, used);
+                off += used;
+                if (e == doh::Parser::Event::Answer) {
+                    httpError_ = 0;
+                    sendto(udp, parser.body(), parser.bodyLen(), 0, reinterpret_cast<sockaddr*>(&replyTo), sizeof(replyTo));
+                } else if (e == doh::Parser::Event::Status) {
+                    httpError_ = static_cast<uint16_t>(parser.status());
+                    if (const uint32_t now = uptimeSeconds(); statusLogged == 0 || now - statusLogged >= 60) {
+                        statusLogged = now ? now : 1;
+                        ESP_LOGW(TAG, "%s answered HTTP %d%s", tlsHost, parser.status(),
+                                 parser.status() == 505 ? ": it only speaks HTTP/2, use DNS over TLS with it" : "");
+                    }
+                } else if (e == doh::Parser::Event::Broken) {
+                    ESP_LOGW(TAG, "%s: answer not understood, reconnecting", tlsHost);
+                    drop = true;
+                }
+                if (e != doh::Parser::Event::None && e != doh::Parser::Event::Broken && parser.closeAfter()) drop = true;
+                if (used == 0 && e == doh::Parser::Event::None) break;
+            }
+            if (drop) disconnect();
+            continue;
         }
 
         if (tls && (pending || (tlsFd >= 0 && FD_ISSET(tlsFd, &rd)))) {
