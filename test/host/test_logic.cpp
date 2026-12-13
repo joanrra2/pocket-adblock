@@ -22,6 +22,7 @@
 #include "sinkhole/bypass_guard.hpp"
 #include "sinkhole/dns_packet.hpp"
 #include "sinkhole/hash_table.hpp"
+#include "sinkhole/mac_set.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
 #include "sinkhole/schedule_rule.hpp"
@@ -853,6 +854,39 @@ static void testServices()
     }
 }
 
+static void testMacSet()
+{
+    MacSet<3> s;
+    CHECK(s.sane() && s.learning == 1 && s.count == 0);
+    const uint8_t a[6] = {0x02, 0x5a, 0, 0, 0, 1};
+    const uint8_t b[6] = {0x02, 0x5a, 0, 0, 0, 2};
+    const uint8_t c[6] = {0x02, 0x5a, 0, 0, 0, 3};
+    const uint8_t d[6] = {0x02, 0x5a, 0, 0, 0, 4};
+    s.add(a);
+    s.add(b);
+    s.add(c);
+    CHECK(s.contains(a) && s.contains(b) && s.contains(c) && !s.contains(d));
+    s.add(d);  // full: the oldest (a) makes room
+    CHECK(!s.contains(a) && s.contains(d) && s.count == 3 && s.next == 1);
+    s.add(a);  // then b
+    CHECK(s.contains(a) && !s.contains(b) && s.contains(c) && s.contains(d));
+    const uint8_t zero[6] = {};
+    const uint8_t bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    const uint8_t mcast[6] = {0x01, 0x00, 0x5e, 0, 0, 1};
+    CHECK(MacSet<3>::deviceMac(a) && !MacSet<3>::deviceMac(zero) && !MacSet<3>::deviceMac(bcast) &&
+          !MacSet<3>::deviceMac(mcast));
+    MacSet<3> bad = s;
+    bad.count = 4;
+    CHECK(!bad.sane());
+    bad = s;
+    bad.next = 3;
+    CHECK(!bad.sane());
+    bad = s;
+    bad.version = 2;
+    CHECK(!bad.sane());
+    CHECK(sizeof(MacSet<128>) == 8 + 128 * 6);  // the NVS blob size
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 3) testBuiltList(argv[1], argv[2]);
@@ -866,6 +900,7 @@ int main(int argc, char** argv)
     testServices();
     testNotifyParse();
     testBackupReader();
+    testMacSet();
     testTxPower();
     testTopN();
     testSchedules();

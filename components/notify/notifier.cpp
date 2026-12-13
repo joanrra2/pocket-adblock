@@ -71,6 +71,7 @@ const char* ntfyTags(uint16_t kind)
         case events::Update: return "arrows_counterclockwise";
         case events::Uplink: return "signal_strength";
         case events::Watch: return "rotating_light";
+        case events::NewDevice: return "new";
         default: return "speech_balloon";
     }
 }

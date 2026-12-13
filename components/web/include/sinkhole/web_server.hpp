@@ -25,6 +25,7 @@
 #include "sinkhole/domain_filter.hpp"
 #include "sinkhole/domain_list.hpp"
 #include "sinkhole/schedules.hpp"
+#include "sinkhole/known_devices.hpp"
 #include "sinkhole/stats.hpp"
 #include "sinkhole/updaters.hpp"
 #include "sinkhole/status_led.hpp"
@@ -56,6 +57,7 @@ struct WebDeps {  // NOSONAR the services the web UI uses, passed in one place
     DeviceNames& names;
     Schedules& schedules;
     ServiceRules& services;
+    KnownDevices& known;
     Notifier* notifier;  // nullptr without CONFIG_SINKHOLE_NOTIFY
     void (*applyUpstream)(void* ctx);
     void* appCtx;
@@ -112,6 +114,8 @@ private:
     esp_err_t postWakeTimes(httpd_req_t* req);
     esp_err_t getServices(httpd_req_t* req);
     esp_err_t postServices(httpd_req_t* req);
+    esp_err_t getNewDevices(httpd_req_t* req);
+    esp_err_t postNewDevices(httpd_req_t* req);
     esp_err_t getSettings(httpd_req_t* req);
     esp_err_t postSettings(httpd_req_t* req);
     esp_err_t postWifi(httpd_req_t* req);

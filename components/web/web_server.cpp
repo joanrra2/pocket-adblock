@@ -135,6 +135,8 @@ const WebServer::Route WebServer::kRoutes[] = {
     {"/api/schedules", HTTP_POST, &WebServer::postSchedules, true},
     {"/api/services", HTTP_GET, &WebServer::getServices, true},
     {"/api/services", HTTP_POST, &WebServer::postServices, true},
+    {"/api/newdevices", HTTP_GET, &WebServer::getNewDevices, true},
+    {"/api/newdevices", HTTP_POST, &WebServer::postNewDevices, true},
     {"/api/settings", HTTP_GET, &WebServer::getSettings, true},
     {"/api/settings", HTTP_POST, &WebServer::postSettings, true},
     {"/api/wifi", HTTP_POST, &WebServer::postWifi, true},
