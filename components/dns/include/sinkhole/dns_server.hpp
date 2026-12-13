@@ -19,6 +19,7 @@
 #include "sinkhole/safe_search.hpp"
 #include "sinkhole/service_rules.hpp"
 #include "sinkhole/rtos.hpp"
+#include "sinkhole/schedules.hpp"
 #include "sinkhole/stats.hpp"
 
 namespace sinkhole {
@@ -66,6 +67,8 @@ public:
     void setCnameCheck(bool on) { cnameCheck_ = on; }
     // Queries per minute per client before REFUSED (0 = off).
     void setRateLimit(uint16_t perMinute) { rateLimit_ = perMinute; }
+    // Device schedules: clients inside one get every name blocked. Set before start().
+    void setSchedules(const Schedules* s) { schedules_ = s; }
     // Blocked services (Filters tab). Set before start().
     void setServices(const ServiceRules* s) { services_ = s; }
     uint32_t upstream() const { return upstream_; }
@@ -120,6 +123,7 @@ private:
     ClientTable& clients_;
     QueryLog& log_;
     Counters& counters_;
+    const Schedules* schedules_ = nullptr;
     const ServiceRules* services_ = nullptr;
 
     int serverSock_ = -1;

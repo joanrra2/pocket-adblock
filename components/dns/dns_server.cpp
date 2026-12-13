@@ -211,6 +211,16 @@ bool DnsServer::onClientPacket(int sock, int flags)
     }
     const uint32_t forwardTo = local ? localIp : 0;  // forward rule: that server only
 
+    // Device schedule ("no Internet 22:00-07:00"): every other name is blocked,
+    // per-device "no blocking" and a paused filter included.
+    if (schedules_ && schedules_->blocks(clientIp)) {
+        counters_.blocked++;
+        clients_.record(slot, true);
+        log_.add(client, q.name, true);
+        reply(from, v6, buf_, dns::buildBlocked(buf_, sizeof(buf_), q));
+        return true;
+    }
+
     // Blocked services: the user's explicit choice, so they stay on while
     // blocking is paused and the allow list doesn't reopen them.
     if (services_ && !forwardTo) {

@@ -24,6 +24,8 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   forced into safe mode for every device, using each provider's official safe endpoint
   (looked up through the upstream every 6 h, since addresses change). Stays on when
   ad blocking is paused.
+- **Schedules**: no Internet for a device, or for all of them, on the days and hours you
+  pick ("the kids' tablets, 22:00-07:00"), in your own time zone.
 - **DNS answer cache** (4096 entries in PSRAM on boards that have it; 90 in ~17 KB of internal RAM
   otherwise, sized for real answers: 97% are 160 bytes or less).
   Answers with TTL 0 or a few seconds (some resolvers, Quad9 at times, send them) are still
@@ -38,6 +40,7 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   the uplink Wi-Fi isn't set or can't be reached; the uplink is retried forever.
 - **Wake-on-LAN** for your PCs, with online status, plus **remote wake over MQTT**
   (outbound connection only, no port forwarding). Wake a PC, then connect with AnyDesk, RustDesk, RDP and so on.
+  **Scheduled wake** turns a PC on by itself on the days and at the time you pick.
 - **Static memory**: tasks, stacks and tables are fixed-size members; nothing is allocated after boot.
 
 > Built on the hash-in-flash idea from
@@ -256,6 +259,24 @@ local name above that points at its IP, else the hostname it sent with its DHCP 
 when this device is the network's DHCP server. Fixed DHCP addresses (reservations) stay
 a job for the router: its DHCP server does them, and this one hands out a pool only.
 
+### Schedules
+
+*Devices → Schedules* takes the Internet away on the days and hours you pick, for one
+device or for every device: "the kids' tablets, Sunday to Thursday, 22:00-07:00". While a
+schedule applies, every name the device looks up gets the blocked answer, even with its
+own **No blocking** rule or with blocking paused; its own local names still answer.
+
+- **Time:** from NTP, in the time zone chosen in the same card (the page suggests the
+  browser's). Until the clock is set, no schedule applies, so a device that can't reach
+  NTP never locks anybody out.
+- **Past midnight:** a span whose end is earlier than its start runs into the next
+  morning and belongs to the day it starts on: "Friday 22:00-07:00" ends on Saturday at
+  07:00. The same time for start and end means the whole day.
+- **Which device:** by IPv4 address, like **Block all**, so give the device a fixed
+  address (a reservation on your router) if it changes. Only *Every device* also covers
+  clients that ask over IPv6.
+- Up to 16 schedules, kept across restarts and included in backups.
+
 ### Away from home (Tailscale)
 
 The device can't run Tailscale itself, but your phone and laptop can still use it as
@@ -289,6 +310,30 @@ Things to know:
   without blocking.
 - An *exit node* at home only reaches this device if it also advertises the home
   subnet (step 1).
+
+#### Remote desktop with RustDesk
+
+When [RustDesk](https://rustdesk.com) can't connect the two computers directly, the
+picture goes through its public relay servers, which are slow. With both computers
+on the same tailnet it can connect straight to the home PC's Tailscale address
+instead. The device can't be that tailnet member (Tailscale runs on the two
+computers; no subnet router is needed for this), but it wakes the PC and tells you
+when RustDesk is ready:
+
+1. Install Tailscale on the PC at home and on the one you connect from, signed in to
+   the same tailnet.
+2. In RustDesk on the PC at home, turn on *Settings → Security → Enable direct IP
+   access* (port 21118). Don't forward that port on your router: Tailscale reaches
+   it without one.
+3. Under **Wake-on-LAN**, give that PC its LAN IP and port `21118`: *online* then
+   means RustDesk is listening, not just that the PC answers.
+4. Wake it from Pocket Wake (or MQTT), and once it's online type its Tailscale
+   address (`100.x.y.z`, or its MagicDNS name) in RustDesk instead of its ID.
+
+A sleeping or switched-off PC isn't on the tailnet, and Tailscale can't send a magic
+packet: that's this device's part. If RustDesk already connected directly, Tailscale
+won't make it much faster; and when Tailscale itself can't connect directly, it
+falls back to its own relays.
 
 ## Blocklists
 
@@ -438,7 +483,8 @@ name replaces it.
 
 - **Online check:** with an IP the device checks the host every 30 s, by ping, or by
   TCP connect when you give a port (e.g. 3389 Remote Desktop, 22 SSH, 445 file
-  sharing). The port check is more reliable (Windows drops ping by default) and
+  sharing, 21118 RustDesk with direct IP access on; see
+  [Remote desktop with RustDesk](#remote-desktop-with-rustdesk)). The port check is more reliable (Windows drops ping by default) and
   means the service is ready. A host goes offline only after two failed checks.
 - **Wake and verify:** *Wake* (also from MQTT / Home Assistant) checks first and does
   nothing if the host is already up; otherwise it sends the magic packets, checks
@@ -479,6 +525,19 @@ its own broker login and type its password in the app.
 
 Step by step, from creating a free EMQX Cloud broker to the first wake, with a
 two-minute video: [Pocket Wake setup guide](https://github.com/joanrra2/pocket-wake/blob/main/docs/SETUP.md).
+
+### Scheduled wake
+
+*Wake → Scheduled wake* wakes a host on the days and at the time you pick ("the office
+PC on weekdays at 07:45"), the same way as pressing **Wake**: it checks first, sends the
+magic packet and waits for the host to come online, and the result shows on its card.
+
+- **Time:** local time from NTP, in the time zone set under *Devices → Schedules*.
+  Nothing wakes until the clock is set.
+- **Missed wakes:** a wake still fires up to 3 minutes late (after a restart, say), and
+  once per day at most.
+- **Which hosts:** only hosts with a MAC address. Removing a host removes its wakes.
+- Up to 16 wakes, kept across restarts and included in backups.
 
 ### Home Assistant
 

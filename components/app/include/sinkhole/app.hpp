@@ -46,6 +46,7 @@ private:
     DomainList allow_{"custom_allow"};
     DomainFilter filter_{store_, custom_, allow_};
     ClientTable clients_;
+    Schedules schedules_;
     DeviceNames names_;
     ServiceRules services_;
     QueryLog queryLog_;
@@ -66,6 +67,7 @@ private:
     StatusLed led_;
     History history_;
     void startHistory();
+    void startSchedules();
     WebServer web_;
 };
 

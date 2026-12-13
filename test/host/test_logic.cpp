@@ -1,7 +1,8 @@
 // Host unit tests for the platform-independent parts (hash table, DNS packet
 // handling). No ESP-IDF needed, run from the repo root:
 //   g++ -std=c++20 -Icomponents/blocklist/include -Icomponents/dns/include -Icomponents/notify/include
-//       -Icomponents/web/include -Icomponents/core/include test/host/test_logic.cpp -o test_logic
+//       -Icomponents/web/include -Icomponents/core/include -Icomponents/stats/include -Icomponents/wol/include
+//       test/host/test_logic.cpp -o test_logic
 //   ./test_logic [LIST.bin DOMAINS.txt]
 // With a list built by tools/build_blocklist.py and its source domains, it also
 // checks that every domain is blocked (directly or through a listed parent) and
@@ -23,8 +24,10 @@
 #include "sinkhole/hash_table.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
+#include "sinkhole/schedule_rule.hpp"
 #include "sinkhole/services.hpp"
 #include "sinkhole/top_n.hpp"
+#include "sinkhole/wake_time.hpp"
 #include "sinkhole/tx_power.hpp"
 
 using namespace sinkhole;
@@ -733,6 +736,89 @@ static void testTopN()
     }
 }
 
+// Device schedules: same-day spans, spans past midnight (they belong to the
+// day they start on), whole days, and what counts as a valid rule.
+static void testSchedules()
+{
+    constexpr int kMon = 0, kTue = 1, kFri = 4, kSat = 5, kSun = 6;
+    const auto at = [](int h, int m) { return h * 60 + m; };
+    ScheduleRule school{};  // weekdays 09:00-14:00
+    school.days = 0x1f;
+    school.from = at(9, 0);
+    school.to = at(14, 0);
+    CHECK(sched::active(school, kMon, at(9, 0)));
+    CHECK(sched::active(school, kFri, at(13, 59)));
+    CHECK(!sched::active(school, kFri, at(14, 0)));  // the end minute is free again
+    CHECK(!sched::active(school, kMon, at(8, 59)));
+    CHECK(!sched::active(school, kSat, at(10, 0)));
+
+    ScheduleRule night{};  // Sunday to Thursday nights, 22:00-07:00
+    night.days = 0x4f;     // Mon..Thu + Sun
+    night.from = at(22, 0);
+    night.to = at(7, 0);
+    CHECK(sched::active(night, kSun, at(23, 30)));
+    CHECK(sched::active(night, kMon, at(6, 59)));   // Sunday night's span
+    CHECK(!sched::active(night, kMon, at(7, 0)));
+    CHECK(sched::active(night, kTue, at(0, 0)));    // Monday night's span
+    CHECK(!sched::active(night, kFri, at(23, 0)));  // Friday night is free
+    CHECK(sched::active(night, kFri, at(6, 0)));    // Thursday night still runs
+    CHECK(!sched::active(night, kSat, at(6, 0)));
+    CHECK(!sched::active(night, kSun, at(6, 0)));   // Saturday night was free
+
+    ScheduleRule allDay{};  // from == to: the whole day
+    allDay.days = 1 << kSun;
+    allDay.from = allDay.to = at(8, 0);
+    CHECK(sched::active(allDay, kSun, 0));
+    CHECK(sched::active(allDay, kSun, at(23, 59)));
+    CHECK(!sched::active(allDay, kMon, 0));
+
+    CHECK(sched::valid(school) && sched::valid(night) && sched::valid(allDay));
+    ScheduleRule bad = school;
+    bad.days = 0;
+    CHECK(!sched::valid(bad));
+    bad = school;
+    bad.days = 0x80;
+    CHECK(!sched::valid(bad));
+    bad = school;
+    bad.to = sched::kMinutesPerDay;
+    CHECK(!sched::valid(bad));
+    CHECK(sched::mondayFirst(0) == kSun && sched::mondayFirst(1) == kMon && sched::mondayFirst(6) == kSat);
+}
+
+static void testWakeTimes()
+{
+    WakeTime w{};
+    std::strcpy(w.name, "office-pc");
+    w.days = 0x1f;  // weekdays
+    w.at = 8 * 60;
+    CHECK(waketime::valid(w));
+    CHECK(waketime::due(w, 0, 480));               // Monday 08:00
+    CHECK(waketime::due(w, 4, 482));               // Friday 08:02: still in the window
+    CHECK(!waketime::due(w, 4, 483));              // 08:03: missed
+    CHECK(!waketime::due(w, 0, 479));              // 07:59
+    CHECK(!waketime::due(w, 5, 480));              // Saturday
+    WakeTime late = w;
+    late.at = 1439;
+    CHECK(waketime::due(late, 0, 1439));
+    CHECK(!waketime::due(late, 1, 0));             // never past midnight
+    CHECK(waketime::stamp(126, 10, 480) != waketime::stamp(126, 11, 480));  // one per day
+    CHECK(waketime::stamp(125, 365, 480) != waketime::stamp(126, 0, 480));
+    WakeTime bad = w;
+    bad.days = 0;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.days = 0x80;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.at = 1440;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.name[0] = '\0';
+    CHECK(!waketime::valid(bad));
+    std::memset(bad.name, 'a', sizeof(bad.name));  // no terminator
+    CHECK(!waketime::valid(bad));
+}
+
 static void testServices()
 {
     auto svc = [](const char* n, uint32_t mask) { return services::match(n, std::strlen(n), mask); };
@@ -782,6 +868,8 @@ int main(int argc, char** argv)
     testBackupReader();
     testTxPower();
     testTopN();
+    testSchedules();
+    testWakeTimes();
     std::printf(failures ? "%d FAILED\n" : "all host tests passed\n", failures);
     return failures ? 1 : 0;
 }
