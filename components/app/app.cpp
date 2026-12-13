@@ -24,7 +24,7 @@ constexpr uint64_t kHealthyAfterUs = 60ULL * 1000 * 1000;
 
 App::App()
     : web_(WebDeps{config_, wifi_, store_, custom_, allow_, filter_, clients_, queryLog_, counters_,
-                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_, schedules_,
+                   dns_, updater_, firmware_, wol_, mqtt_, led_, history_, dhcp_, names_, schedules_, services_,
 #if CONFIG_SINKHOLE_NOTIFY
                    &notifier_,
 #else
@@ -63,6 +63,8 @@ void App::start()
     schedules_.load();
     dns_.setSchedules(&schedules_);
     names_.load();
+    services_.load();
+    dns_.setServices(&services_);
     queryLog_.begin();
     filter_.setEnabled(s.blocking);
 

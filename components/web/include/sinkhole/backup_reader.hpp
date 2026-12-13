@@ -15,9 +15,10 @@
 namespace sinkhole {
 
 // The stored items a backup holds, in the order it writes them.
-inline constexpr std::array<const char*, 12> kBackupKeys{"settings",   "custom_block", "custom_allow", "local_dns",
+inline constexpr std::array<const char*, 13> kBackupKeys{"settings",   "custom_block", "custom_allow", "local_dns",
                                                          "wol_hosts2", "wol_hosts",    "banned",       "nofilter",
-                                                         "dev_names",  "notify",       "schedules",    "wol_times"};
+                                                         "dev_names",  "notify",       "schedules",    "wol_times",
+                                                         "services"};
 
 class BackupReader {
 public:

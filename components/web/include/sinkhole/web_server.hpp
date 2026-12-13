@@ -55,6 +55,7 @@ struct WebDeps {  // NOSONAR the services the web UI uses, passed in one place
     LanDhcp& dhcp;
     DeviceNames& names;
     Schedules& schedules;
+    ServiceRules& services;
     Notifier* notifier;  // nullptr without CONFIG_SINKHOLE_NOTIFY
     void (*applyUpstream)(void* ctx);
     void* appCtx;
@@ -109,6 +110,8 @@ private:
     esp_err_t addSchedule(httpd_req_t* req, const char* form);
     esp_err_t getWakeTimes(httpd_req_t* req);
     esp_err_t postWakeTimes(httpd_req_t* req);
+    esp_err_t getServices(httpd_req_t* req);
+    esp_err_t postServices(httpd_req_t* req);
     esp_err_t getSettings(httpd_req_t* req);
     esp_err_t postSettings(httpd_req_t* req);
     esp_err_t postWifi(httpd_req_t* req);

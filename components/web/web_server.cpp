@@ -133,6 +133,8 @@ const WebServer::Route WebServer::kRoutes[] = {
     {"/api/ban", HTTP_POST, &WebServer::postBan, true},
     {"/api/schedules", HTTP_GET, &WebServer::getSchedules, true},
     {"/api/schedules", HTTP_POST, &WebServer::postSchedules, true},
+    {"/api/services", HTTP_GET, &WebServer::getServices, true},
+    {"/api/services", HTTP_POST, &WebServer::postServices, true},
     {"/api/settings", HTTP_GET, &WebServer::getSettings, true},
     {"/api/settings", HTTP_POST, &WebServer::postSettings, true},
     {"/api/wifi", HTTP_POST, &WebServer::postWifi, true},
