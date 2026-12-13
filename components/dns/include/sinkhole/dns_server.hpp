@@ -115,6 +115,8 @@ private:
     bool cnameCloaked(const uint8_t* pkt, size_t len, size_t qend);
     void countCnameBlocked(const ClientAddr& client, const char* name);
     Pending* allocPending();
+    // How long a query to `up` may take: longer while the encrypted upstream connects.
+    TickType_t timeoutFor(uint32_t up) const;
     void refreshInBackground(size_t len, uint32_t qkey, uint32_t ckey);
     static constexpr int8_t kRefresh = -2;
     void reply(const ClientSockAddr& to, bool v6, const uint8_t* data, size_t len);

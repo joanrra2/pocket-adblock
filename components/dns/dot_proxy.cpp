@@ -169,6 +169,11 @@ void DotProxy::run()
     uint32_t bootstrap = 0;
     uint32_t lastActivity = 0;
     uint32_t lowMemoryLogged = 0;
+    // The provider's TLS session ticket: a reconnect resumes the session
+    // instead of a full handshake (no certificate check, ~2 s less on an S3).
+    // Providers close idle connections within seconds (Cloudflare ~10 s).
+    esp_tls_client_session_t* session = nullptr;
+    char sessionHost[64] = "";
 
     auto disconnect = [&]() {
         if (tls) esp_tls_conn_destroy(tls);
@@ -221,6 +226,11 @@ void DotProxy::run()
         cfg.common_name = tlsHost;
         static const char* kAlpn[] = {"http/1.1", nullptr};  // DoH: never HTTP/2
         if (https) cfg.alpn_protos = kAlpn;
+        if (session && strcmp(sessionHost, host) != 0) {  // a ticket is only good for its own server
+            esp_tls_free_client_session(session);
+            session = nullptr;
+        }
+        cfg.client_session = session;
         if (esp_tls_conn_new_sync(addr.data(), static_cast<int>(strnlen(addr.data(), addr.size())), port, &cfg, tls) != 1) {
             ESP_LOGW(TAG, "connect to %s:%d failed", tlsHost, port);
             esp_tls_conn_destroy(tls);
@@ -230,6 +240,12 @@ void DotProxy::run()
         esp_tls_get_conn_sockfd(tls, &tlsFd);
         timeval tv{2, 0};  // bound blocking reads of a started answer
         setsockopt(tlsFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        // The ticket this connection got: kept for the next reconnect.
+        if (esp_tls_client_session_t* fresh = esp_tls_get_client_session(tls)) {
+            if (session) esp_tls_free_client_session(session);
+            session = fresh;
+            copyStr(sessionHost, host);
+        }
         connected_ = true;
         connects_++;
         parser.reset();
@@ -238,8 +254,6 @@ void DotProxy::run()
     };
 
     for (;;) {
-        if (hostChanged_.exchange(false)) disconnect();
-
         // Answers already decrypted and buffered in mbedTLS don't wake select().
         const bool pending = tls && esp_tls_get_bytes_avail(tls) > 0;
         fd_set rd;
@@ -252,6 +266,13 @@ void DotProxy::run()
         }
         timeval tv{pending ? 0 : 1, 0};
         const int n = select(maxFd + 1, &rd, nullptr, nullptr, &tv);
+        // Checked after select(), before a query is sent: a query that arrived
+        // with a new server already set would otherwise go out on the old
+        // connection, whose answer is dropped when it closes on the next pass.
+        if (hostChanged_.exchange(false)) {
+            disconnect();
+            continue;  // the select() result was for the old connection's socket
+        }
 
         // Close quietly when idle for a while; reopened on the next query.
         if (tls && uptimeSeconds() - lastActivity > 120) disconnect();
