@@ -182,6 +182,7 @@ menu "DNS Sinkhole"
         bool "Encrypted upstream: DNS over TLS or HTTPS (uses ~40 KB RAM)"
         default n
         select MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY
+        select ESP_TLS_CLIENT_SESSION_TICKETS
         help
             Adds Settings -> Upstream DNS -> "Encrypt": allowed queries go to the
             provider over one TLS connection (DNS over TLS, port 853, or DNS over

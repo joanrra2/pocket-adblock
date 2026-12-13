@@ -27,6 +27,9 @@ uint16_t portFor(uint32_t ip)
     return ip == htonl(INADDR_LOOPBACK) ? DotProxy::kPort : kDnsPort;
 }
 constexpr TickType_t kTimeout = pdMS_TO_TICKS(CONFIG_SINKHOLE_DNS_UPSTREAM_TIMEOUT_MS);
+// Encrypted upstream not connected: the proxy first looks the provider up
+// (up to 2 s) and opens TLS (up to 4 s), so the query waits that much more.
+constexpr TickType_t kConnectAllowance = pdMS_TO_TICKS(6000);
 constexpr int kDrain = 16;  // datagrams per socket per select() wake
 constexpr uint32_t kLocalTtl = 60;  // local names: short, so edits show up quickly
 constexpr uint32_t kSafeTtl = 300;
@@ -142,6 +145,11 @@ void DnsServer::drainUpstream()
 {
     for (int k = 0; k < kDrain; k++)
         if (!onUpstreamPacket(k ? MSG_DONTWAIT : 0)) return;
+}
+
+TickType_t DnsServer::timeoutFor(uint32_t up) const
+{
+    return up == htonl(INADDR_LOOPBACK) && !dot_.connected() ? kTimeout + kConnectAllowance : kTimeout;
 }
 
 DnsServer::Pending* DnsServer::allocPending()
@@ -342,7 +350,7 @@ bool DnsServer::onClientPacket(int sock, int flags)
     p->clientV6 = v6;
     p->internal = -1;
     p->noFilter = noFilter;
-    p->deadline = xTaskGetTickCount() + kTimeout;
+    p->deadline = xTaskGetTickCount() + timeoutFor(up);
     pendingInUse_++;
 
     dns::wr16(buf_, id);
@@ -390,7 +398,7 @@ void DnsServer::refreshInBackground(size_t len, uint32_t qkey, uint32_t ckey)
     p->cacheKey = ckey;
     p->upstreamIp = up;
     p->internal = kRefresh;
-    p->deadline = xTaskGetTickCount() + kTimeout;
+    p->deadline = xTaskGetTickCount() + timeoutFor(up);
     pendingInUse_++;
     dns::wr16(buf_, id);
     sockaddr_in to{};
@@ -543,7 +551,7 @@ void DnsServer::refreshSafeTargets()
         p->questionKey = dns::questionKey(pkt, n);
         p->upstreamIp = up;
         p->internal = static_cast<int8_t>(t);
-        p->deadline = xTaskGetTickCount() + kTimeout;
+        p->deadline = xTaskGetTickCount() + timeoutFor(up);
         pendingInUse_++;
         sockaddr_in to{};
         to.sin_family = AF_INET;
