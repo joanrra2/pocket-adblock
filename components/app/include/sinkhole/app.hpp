@@ -8,6 +8,8 @@
 #include "sinkhole/dns_server.hpp"
 #include "sinkhole/domain_filter.hpp"
 #include "sinkhole/domain_list.hpp"
+#include "sinkhole/known_devices.hpp"
+#include "sinkhole/internet_monitor.hpp"
 #include "sinkhole/lan_dhcp.hpp"
 #include "sinkhole/notifier.hpp"
 #include "sinkhole/stats.hpp"
@@ -28,6 +30,8 @@ private:
     static void onUplinkChange(void* ctx, bool connected);
     static void onHostState(void* ctx, const WolHostChange& c);  // NOSONAR C-style listener signature
     static void onHostResult(void* ctx, const char* name, const char* result);  // NOSONAR C-style listener signature
+    static void onNewDevice(void* ctx, const NewDevice& d);  // NOSONAR C-style listener signature
+    void startNewDevices();
     static void onCommand(void* ctx, const char* command, char* reply, size_t cap);  // NOSONAR C-style listener signature
     void bootEvents();
     static void applyUpstream(void* ctx);
@@ -46,7 +50,10 @@ private:
     DomainList allow_{"custom_allow"};
     DomainFilter filter_{store_, custom_, allow_};
     ClientTable clients_;
+    Schedules schedules_;
     DeviceNames names_;
+    ServiceRules services_;
+    KnownDevices known_;
     QueryLog queryLog_;
     Counters counters_;
     WifiManager wifi_{config_};
@@ -65,6 +72,9 @@ private:
     StatusLed led_;
     History history_;
     void startHistory();
+    void startSchedules();
+    InternetMonitor inet_;
+    void startInternetMonitor();
     WebServer web_;
 };
 

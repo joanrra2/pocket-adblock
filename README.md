@@ -20,10 +20,14 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   a blocked tracker (`smetrics.ikea.com` → `…2o7.net`) is blocked too, also for cached answers.
 - **Bypass protection**: Firefox's automatic DNS-over-HTTPS and iCloud Private Relay are
   told to stand down; optionally, well-known encrypted-DNS servers are blocked.
+- **Block services with one click**: TikTok, Instagram, YouTube, Roblox, Fortnite and
+  13 more, for every device or for one.
 - **SafeSearch for families** (optional): Google, Bing and YouTube (moderate / strict) are
   forced into safe mode for every device, using each provider's official safe endpoint
   (looked up through the upstream every 6 h, since addresses change). Stays on when
   ad blocking is paused.
+- **Schedules**: no Internet for a device, or for all of them, on the days and hours you
+  pick ("the kids' tablets, 22:00-07:00"), in your own time zone.
 - **DNS answer cache** (4096 entries in PSRAM on boards that have it; 90 in ~17 KB of internal RAM
   otherwise, sized for real answers: 97% are 160 bytes or less).
   Answers with TTL 0 or a few seconds (some resolvers, Quad9 at times, send them) are still
@@ -38,6 +42,11 @@ PSRAM, and takes advantage of PSRAM when the board has it.
   the uplink Wi-Fi isn't set or can't be reached; the uplink is retried forever.
 - **Wake-on-LAN** for your PCs, with online status, plus **remote wake over MQTT**
   (outbound connection only, no port forwarding). Wake a PC, then connect with AnyDesk, RustDesk, RDP and so on.
+  **Scheduled wake** turns a PC on by itself on the days and at the time you pick.
+- **New-device alert**: a phone notification (Pro) or MQTT message when a device never
+  seen before joins your network.
+- **Internet monitor**: is it your Wi-Fi or your ISP? Latency and outages over 24 h on
+  the Overview, and an *Internet* sensor in Home Assistant.
 - **Static memory**: tasks, stacks and tables are fixed-size members; nothing is allocated after boot.
 
 > Built on the hash-in-flash idea from
@@ -281,6 +290,64 @@ local name above that points at its IP, else the hostname it sent with its DHCP 
 when this device is the network's DHCP server. Fixed DHCP addresses (reservations) stay
 a job for the router: its DHCP server does them, and this one hands out a pool only.
 
+### Schedules
+
+*Devices → Schedules* takes the Internet away on the days and hours you pick, for one
+device or for every device: "the kids' tablets, Sunday to Thursday, 22:00-07:00". While a
+schedule applies, every name the device looks up gets the blocked answer, even with its
+own **No blocking** rule or with blocking paused; its own local names still answer.
+
+- **Time:** from NTP, in the time zone chosen in the same card (the page suggests the
+  browser's). Until the clock is set, no schedule applies, so a device that can't reach
+  NTP never locks anybody out.
+- **Past midnight:** a span whose end is earlier than its start runs into the next
+  morning and belongs to the day it starts on: "Friday 22:00-07:00" ends on Saturday at
+  07:00. The same time for start and end means the whole day.
+- **Which device:** by IPv4 address, like **Block all**, so give the device a fixed
+  address (a reservation on your router) if it changes. Only *Every device* also covers
+  clients that ask over IPv6.
+- Up to 16 schedules, kept across restarts and included in backups.
+
+### New devices
+
+*Devices → New devices* remembers every device that has talked to this one and
+raises an alert when one it has never seen before shows up: a visitor's phone, a new
+smart plug, or someone on your Wi-Fi who shouldn't be.
+
+- **Where the alert goes:** your phone through *Notifications* (Pro, "A device never
+  seen before joins the network", on by default), MQTT as `<prefix>/new_device`
+  (`{"ip","mac","name"}`, so Lite builds and Home Assistant get it too), and the card
+  itself, which lists the new devices since the last restart.
+- **Learning first:** the first 30 minutes (after installing, or after **Start over**)
+  it only learns the devices already at home. One that stays quiet during that time
+  raises an alert the first time it shows up.
+- **How it sees them:** by MAC address, from the ARP table every 15 s. That covers
+  every device that uses this DNS or talks to it otherwise. A phone with a private
+  MAC address usually keeps the same one for your network; one set to rotate it is
+  reported again each time it changes.
+- **The name:** when this device is the network's DHCP server, the alert includes the
+  hostname the device sent with its request.
+- Up to 128 devices remembered (the oldest is forgotten when it is full), kept across
+  restarts and in backups.
+
+### Internet monitor
+
+The *Internet* card on the Overview shows whether the Internet answers right now,
+how long a connection takes (latency), a 24 h graph in 10-minute bars (red where the
+probes got no answer) and the last outages.
+
+- **How it measures:** every 30 s it times a TCP connection to Quad9 (9.9.9.9:443),
+  and to Cloudflare (1.1.1.1:443) when Quad9 doesn't answer within 2 s. Nothing is sent
+  besides the connection itself, and nothing is probed while the Wi-Fi is down.
+- **Outages:** three probes in a row with no answer (about 1.5 minutes) while the Wi-Fi
+  is up count as an outage, from the first of them until the next answer. One of
+  2 minutes or more is reported on your phone (*Wi-Fi or Internet back after an
+  outage*, Pro) once the Internet is back.
+- **Home Assistant:** an *Internet* connectivity sensor and an *Internet latency*
+  sensor in ms, from `<prefix>/stats`.
+- Kept in RAM (about 1 KB, plus a 3 KB task): the graph and the outage list start
+  over after a restart.
+
 ### Away from home (Tailscale)
 
 The device can't run Tailscale itself, but your phone and laptop can still use it as
@@ -441,6 +508,26 @@ Your own **Always block** / **Always allow** lists are kept in NVS and are not
 touched by list updates. *Custom URL* works the same way with any SHBL or raw list
 (build one with `tools/build_blocklist.py`); *Upload* puts a file in directly.
 
+### Block services
+
+*Filters → Block services* blocks an app or site with everything it needs (its own
+domains, CDNs and APIs) with one tick: TikTok, Instagram, Facebook, Snapchat, X, Reddit,
+YouTube, Twitch, Kick, Discord, Netflix, Roblox, Fortnite / Epic Games, Minecraft, Steam,
+WhatsApp, Telegram and Pinterest. The domains are built into the firmware
+(`components/dns/include/sinkhole/services.hpp`), so they don't use blocklist space.
+
+- **Every device or one device:** a device gets the services ticked for *Every device*
+  plus its own. A device with **No blocking** only gets its own, so you can leave a
+  parent's phone out of the every-device ones.
+- **Always on:** blocked services stay blocked while blocking is paused, and the *Always
+  allow* list doesn't reopen them; untick the service instead.
+- **Which device:** by IPv4 address, like **Block all**. Clients that ask over IPv6 get
+  the every-device services only.
+- Up to 17 entries (every device and 16 devices), kept across restarts and in backups.
+
+Apps that already have an address cached keep working until it expires (usually
+minutes), and an app that ships its own DNS resolver isn't affected.
+
 ## Status LED
 
 *Settings → Status LED* shows the device state on the board's LED. The chip can't
@@ -494,7 +581,8 @@ EMQX Cloud Serverless or HiveMQ Cloud deployment, or your Home Assistant's Mosqu
 | `sinkhole/status` | device → you | `online` / `offline` (LWT, retained) |
 | `sinkhole/blocking/set` | you → device | `ON` / `OFF` |
 | `sinkhole/blocking` | device → you | `ON` / `OFF` (retained, on every change) |
-| `sinkhole/stats` | device → you | `{"blocked","allowed","percent","domains","clients","uptime","restart"}` every 60 s |
+| `sinkhole/stats` | device → you | `{"blocked","allowed","percent","domains","clients","uptime","restart","internet","latency"}` every 60 s (`internet`: `online` / `offline` / `unknown`; `latency` in ms, `null` when offline) |
+| `sinkhole/new_device` | device → you | `{"ip","mac","name"}` when a device never seen before joins (see *New devices*) |
 
 ```bash
 mosquitto_pub -h broker -p 8883 -u user -P pass -t sinkhole/wol/office-pc/set -m wake
@@ -509,6 +597,19 @@ its own broker login and type its password in the app.
 
 Step by step, from creating a free EMQX Cloud broker to the first wake, with a
 two-minute video: [Pocket Wake setup guide](https://github.com/joanrra2/pocket-wake/blob/main/docs/SETUP.md).
+
+### Scheduled wake
+
+*Wake → Scheduled wake* wakes a host on the days and at the time you pick ("the office
+PC on weekdays at 07:45"), the same way as pressing **Wake**: it checks first, sends the
+magic packet and waits for the host to come online, and the result shows on its card.
+
+- **Time:** local time from NTP, in the time zone set under *Devices → Schedules*.
+  Nothing wakes until the clock is set.
+- **Missed wakes:** a wake still fires up to 3 minutes late (after a restart, say), and
+  once per day at most.
+- **Which hosts:** only hosts with a MAC address. Removing a host removes its wakes.
+- Up to 16 wakes, kept across restarts and included in backups.
 
 ### Home Assistant
 
@@ -535,8 +636,8 @@ few commands back. Outgoing HTTPS only, nothing to open on the router.
 - **Alerts** (each one can be switched off): a crash, watchdog reset or power dip, and
   firmware updates; wake results ("office-pc: online after 41 s"); hosts with
   **Alert me** going offline or coming back; other computers going online or offline
-  (off by default); failed blocklist updates; Wi-Fi back after an outage of 2 minutes
-  or more.
+  (off by default); failed blocklist updates; Wi-Fi or Internet back after an outage of
+  2 minutes or more; a device never seen before joining the network (see *New devices*).
 - **Commands** (off until you tick *Accept commands*): `help`, `status`, `hosts`,
   `wake NAME`, `cancel NAME`, `pause [minutes]` (15 by default), `resume`. Telegram's
   `/wake NAME` form works too. Only saved Wake-on-LAN hosts can be woken, and nothing

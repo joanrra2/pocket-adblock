@@ -127,11 +127,18 @@ const WebServer::Route WebServer::kRoutes[] = {
     {"/api/records", HTTP_GET, &WebServer::getRecords, true},
     {"/api/top", HTTP_GET, &WebServer::getTop, true},
     {"/api/history", HTTP_GET, &WebServer::getHistory, true},
+    {"/api/internet", HTTP_GET, &WebServer::getInternet, true},
     {"/api/backup", HTTP_GET, &WebServer::getBackup, true},
     {"/api/restore", HTTP_POST, &WebServer::postRestore, true},
     {"/api/records", HTTP_POST, &WebServer::postRecords, true},
     {"/api/blocking", HTTP_POST, &WebServer::postBlocking, true},
     {"/api/ban", HTTP_POST, &WebServer::postBan, true},
+    {"/api/schedules", HTTP_GET, &WebServer::getSchedules, true},
+    {"/api/schedules", HTTP_POST, &WebServer::postSchedules, true},
+    {"/api/services", HTTP_GET, &WebServer::getServices, true},
+    {"/api/services", HTTP_POST, &WebServer::postServices, true},
+    {"/api/newdevices", HTTP_GET, &WebServer::getNewDevices, true},
+    {"/api/newdevices", HTTP_POST, &WebServer::postNewDevices, true},
     {"/api/settings", HTTP_GET, &WebServer::getSettings, true},
     {"/api/settings", HTTP_POST, &WebServer::postSettings, true},
     {"/api/wifi", HTTP_POST, &WebServer::postWifi, true},
@@ -144,6 +151,8 @@ const WebServer::Route WebServer::kRoutes[] = {
     {"/api/reboot", HTTP_POST, &WebServer::postReboot, true},
     {"/api/wol", HTTP_GET, &WebServer::getWol, true},
     {"/api/wol", HTTP_POST, &WebServer::postWol, true},
+    {"/api/waketimes", HTTP_GET, &WebServer::getWakeTimes, true},
+    {"/api/waketimes", HTTP_POST, &WebServer::postWakeTimes, true},
     {"/api/restarts", HTTP_GET, &WebServer::getRestarts, true},
     {"/api/logs", HTTP_GET, &WebServer::getLogs, true},
     {"/api/names", HTTP_POST, &WebServer::postNames, true},
@@ -757,6 +766,40 @@ esp_err_t WebServer::getHistory(httpd_req_t* req)
     j.endArray().beginArray("blocked");
     for (size_t i = 0; i < n; i++) j.num(nullptr, blocked[i]);
     j.endArray().num("currentAllowed", curA).num("currentBlocked", curB).endObject();
+    return j.finish();
+}
+
+// Internet monitor: state, 24 h of 10-minute slots (oldest first) and the last outages.
+esp_err_t WebServer::getInternet(httpd_req_t* req)
+{
+    static std::array<inet::Slot, InternetMonitor::kSlots> slots{};  // httpd task only
+    inet::Slot cur{};
+    const size_t n = d_.inet.slots(slots.data(), slots.size(), cur);
+    const InternetMonitor::State st = d_.inet.state();
+    std::array<InternetMonitor::Outage, InternetMonitor::kOutages> out{};
+    const size_t nOut = d_.inet.outages(out.data(), out.size());
+    const uint32_t now = uptimeSeconds();
+    JsonWriter j(req);
+    j.beginObject()
+        .boolean("known", st.known)
+        .boolean("online", st.online)
+        .num("latency", st.lastMs)
+        .num("lastAgo", st.lastAgo)
+        .num("downFor", st.downFor)
+        .num("slotSeconds", InternetMonitor::kSlotSeconds);
+    // One array per field keeps 145 slots small: avg, max, probes, fails.
+    j.beginArray("avg");
+    for (size_t i = 0; i < n; i++) j.num(nullptr, slots[i].avgMs);
+    j.num(nullptr, cur.avgMs).endArray().beginArray("max");
+    for (size_t i = 0; i < n; i++) j.num(nullptr, slots[i].maxMs);
+    j.num(nullptr, cur.maxMs).endArray().beginArray("probes");
+    for (size_t i = 0; i < n; i++) j.num(nullptr, slots[i].probes);
+    j.num(nullptr, cur.probes).endArray().beginArray("fails");
+    for (size_t i = 0; i < n; i++) j.num(nullptr, slots[i].fails);
+    j.num(nullptr, cur.fails).endArray().beginArray("outages");
+    for (size_t i = 0; i < nOut; i++)
+        j.beginObject().num("ago", now - out[i].start).num("seconds", out[i].seconds).boolean("ongoing", out[i].ongoing).endObject();
+    j.endArray().endObject();
     return j.finish();
 }
 

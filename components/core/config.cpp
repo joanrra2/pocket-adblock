@@ -212,6 +212,8 @@ bool Config::upgradeNotify(const uint8_t* raw, size_t len, NotifySettings& out)
     memcpy(&out, raw, len < sizeof(out) ? len : sizeof(out));
     // Alerts for watched hosts came with version 2: on unless turned off since.
     if (version < 2) out.notifyEvents |= events::Watch;
+    // New-device alerts came with version 3: on, like Watch.
+    if (version < 3) out.notifyEvents |= events::NewDevice;
     out.version = kNotifyVersion;
     out.ntfyServer[sizeof(out.ntfyServer) - 1] = '\0';
     out.ntfyTopic[sizeof(out.ntfyTopic) - 1] = '\0';
@@ -258,6 +260,7 @@ size_t Config::validBytes(uint16_t version)
         case 14: return offsetof(Settings, adminHash);
         case 15: return offsetof(Settings, txQdbm);
         case 16: return offsetof(Settings, powerSave);
+        case 17: return offsetof(Settings, tz);
         case kVersion: return sizeof(Settings);
         default:
             // Newer firmware wrote it (rollback / downgrade): fields are only ever

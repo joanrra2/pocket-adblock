@@ -1,7 +1,8 @@
 // Host unit tests for the platform-independent parts (hash table, DNS packet
 // handling). No ESP-IDF needed, run from the repo root:
 //   g++ -std=c++20 -Icomponents/blocklist/include -Icomponents/dns/include -Icomponents/notify/include
-//       -Icomponents/web/include -Icomponents/core/include test/host/test_logic.cpp -o test_logic
+//       -Icomponents/web/include -Icomponents/core/include -Icomponents/stats/include -Icomponents/wol/include
+//       test/host/test_logic.cpp -o test_logic
 //   ./test_logic [LIST.bin DOMAINS.txt]
 // With a list built by tools/build_blocklist.py and its source domains, it also
 // checks that every domain is blocked (directly or through a listed parent) and
@@ -22,9 +23,14 @@
 #include "sinkhole/dns_packet.hpp"
 #include "sinkhole/doh.hpp"
 #include "sinkhole/hash_table.hpp"
+#include "sinkhole/mac_set.hpp"
+#include "sinkhole/inet_stats.hpp"
 #include "sinkhole/notify_parse.hpp"
 #include "sinkhole/safe_search.hpp"
+#include "sinkhole/schedule_rule.hpp"
+#include "sinkhole/services.hpp"
 #include "sinkhole/top_n.hpp"
+#include "sinkhole/wake_time.hpp"
 #include "sinkhole/tx_power.hpp"
 
 using namespace sinkhole;
@@ -733,6 +739,192 @@ static void testTopN()
     }
 }
 
+// Device schedules: same-day spans, spans past midnight (they belong to the
+// day they start on), whole days, and what counts as a valid rule.
+static void testSchedules()
+{
+    constexpr int kMon = 0, kTue = 1, kFri = 4, kSat = 5, kSun = 6;
+    const auto at = [](int h, int m) { return h * 60 + m; };
+    ScheduleRule school{};  // weekdays 09:00-14:00
+    school.days = 0x1f;
+    school.from = at(9, 0);
+    school.to = at(14, 0);
+    CHECK(sched::active(school, kMon, at(9, 0)));
+    CHECK(sched::active(school, kFri, at(13, 59)));
+    CHECK(!sched::active(school, kFri, at(14, 0)));  // the end minute is free again
+    CHECK(!sched::active(school, kMon, at(8, 59)));
+    CHECK(!sched::active(school, kSat, at(10, 0)));
+
+    ScheduleRule night{};  // Sunday to Thursday nights, 22:00-07:00
+    night.days = 0x4f;     // Mon..Thu + Sun
+    night.from = at(22, 0);
+    night.to = at(7, 0);
+    CHECK(sched::active(night, kSun, at(23, 30)));
+    CHECK(sched::active(night, kMon, at(6, 59)));   // Sunday night's span
+    CHECK(!sched::active(night, kMon, at(7, 0)));
+    CHECK(sched::active(night, kTue, at(0, 0)));    // Monday night's span
+    CHECK(!sched::active(night, kFri, at(23, 0)));  // Friday night is free
+    CHECK(sched::active(night, kFri, at(6, 0)));    // Thursday night still runs
+    CHECK(!sched::active(night, kSat, at(6, 0)));
+    CHECK(!sched::active(night, kSun, at(6, 0)));   // Saturday night was free
+
+    ScheduleRule allDay{};  // from == to: the whole day
+    allDay.days = 1 << kSun;
+    allDay.from = allDay.to = at(8, 0);
+    CHECK(sched::active(allDay, kSun, 0));
+    CHECK(sched::active(allDay, kSun, at(23, 59)));
+    CHECK(!sched::active(allDay, kMon, 0));
+
+    CHECK(sched::valid(school) && sched::valid(night) && sched::valid(allDay));
+    ScheduleRule bad = school;
+    bad.days = 0;
+    CHECK(!sched::valid(bad));
+    bad = school;
+    bad.days = 0x80;
+    CHECK(!sched::valid(bad));
+    bad = school;
+    bad.to = sched::kMinutesPerDay;
+    CHECK(!sched::valid(bad));
+    CHECK(sched::mondayFirst(0) == kSun && sched::mondayFirst(1) == kMon && sched::mondayFirst(6) == kSat);
+}
+
+static void testWakeTimes()
+{
+    WakeTime w{};
+    std::strcpy(w.name, "office-pc");
+    w.days = 0x1f;  // weekdays
+    w.at = 8 * 60;
+    CHECK(waketime::valid(w));
+    CHECK(waketime::due(w, 0, 480));               // Monday 08:00
+    CHECK(waketime::due(w, 4, 482));               // Friday 08:02: still in the window
+    CHECK(!waketime::due(w, 4, 483));              // 08:03: missed
+    CHECK(!waketime::due(w, 0, 479));              // 07:59
+    CHECK(!waketime::due(w, 5, 480));              // Saturday
+    WakeTime late = w;
+    late.at = 1439;
+    CHECK(waketime::due(late, 0, 1439));
+    CHECK(!waketime::due(late, 1, 0));             // never past midnight
+    CHECK(waketime::stamp(126, 10, 480) != waketime::stamp(126, 11, 480));  // one per day
+    CHECK(waketime::stamp(125, 365, 480) != waketime::stamp(126, 0, 480));
+    WakeTime bad = w;
+    bad.days = 0;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.days = 0x80;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.at = 1440;
+    CHECK(!waketime::valid(bad));
+    bad = w;
+    bad.name[0] = '\0';
+    CHECK(!waketime::valid(bad));
+    std::memset(bad.name, 'a', sizeof(bad.name));  // no terminator
+    CHECK(!waketime::valid(bad));
+}
+
+static void testServices()
+{
+    auto svc = [](const char* n, uint32_t mask) { return services::match(n, std::strlen(n), mask); };
+    auto bit = [](const char* id) {
+        for (size_t i = 0; i < services::kServices.size(); i++)
+            if (std::strcmp(services::kServices[i].id, id) == 0) return 1u << i;
+        return 0u;
+    };
+    const uint32_t tiktok = bit("tiktok");
+    const uint32_t youtube = bit("youtube");
+    CHECK(tiktok && youtube);
+    CHECK(svc("tiktok.com", tiktok) >= 0);
+    CHECK(svc("v16m.tiktokcdn.com", tiktok) >= 0);       // subdomain
+    CHECK(svc("nottiktok.com", tiktok) < 0);             // not a label boundary
+    CHECK(svc("tiktok.com", youtube) < 0);               // other service only
+    CHECK(svc("tiktok.com", 0) < 0);
+    CHECK(svc("rr3---sn-abc.googlevideo.com", youtube | tiktok) >= 0);
+    CHECK(svc("www.google.com", services::kAll) < 0);    // shared Google names stay up
+    CHECK(svc("example.com", services::kAll) < 0);
+    // Ids unique, every service has a domain, domains lower-case without dots at the ends.
+    for (size_t i = 0; i < services::kServices.size(); i++) {
+        const auto& s = services::kServices[i];
+        CHECK(s.domains[0] != nullptr);
+        for (size_t k = i + 1; k < services::kServices.size(); k++) CHECK(std::strcmp(s.id, services::kServices[k].id) != 0);
+        for (const char* d : s.domains) {
+            if (!d) continue;
+            const size_t n = std::strlen(d);
+            CHECK(n > 2 && d[0] != '.' && d[n - 1] != '.');
+            for (size_t c = 0; c < n; c++) CHECK(!(d[c] >= 'A' && d[c] <= 'Z'));
+            CHECK(svc(d, 1u << i) == static_cast<int>(i));
+        }
+    }
+}
+
+static void testMacSet()
+{
+    MacSet<3> s;
+    CHECK(s.sane() && s.learning == 1 && s.count == 0);
+    const uint8_t a[6] = {0x02, 0x5a, 0, 0, 0, 1};
+    const uint8_t b[6] = {0x02, 0x5a, 0, 0, 0, 2};
+    const uint8_t c[6] = {0x02, 0x5a, 0, 0, 0, 3};
+    const uint8_t d[6] = {0x02, 0x5a, 0, 0, 0, 4};
+    s.add(a);
+    s.add(b);
+    s.add(c);
+    CHECK(s.contains(a) && s.contains(b) && s.contains(c) && !s.contains(d));
+    s.add(d);  // full: the oldest (a) makes room
+    CHECK(!s.contains(a) && s.contains(d) && s.count == 3 && s.next == 1);
+    s.add(a);  // then b
+    CHECK(s.contains(a) && !s.contains(b) && s.contains(c) && s.contains(d));
+    const uint8_t zero[6] = {};
+    const uint8_t bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    const uint8_t mcast[6] = {0x01, 0x00, 0x5e, 0, 0, 1};
+    CHECK(MacSet<3>::deviceMac(a) && !MacSet<3>::deviceMac(zero) && !MacSet<3>::deviceMac(bcast) &&
+          !MacSet<3>::deviceMac(mcast));
+    MacSet<3> bad = s;
+    bad.count = 4;
+    CHECK(!bad.sane());
+    bad = s;
+    bad.next = 3;
+    CHECK(!bad.sane());
+    bad = s;
+    bad.version = 2;
+    CHECK(!bad.sane());
+    CHECK(sizeof(MacSet<128>) == 8 + 128 * 6);  // the NVS blob size
+}
+
+static void testInternetMonitor()
+{
+    inet::SlotAcc acc;
+    acc.add(true, 20);
+    acc.add(true, 40);
+    acc.add(false, 2000);
+    inet::Slot s = acc.peek();
+    CHECK(s.avgMs == 30 && s.maxMs == 40 && s.probes == 3 && s.fails == 1);
+    s = acc.take();
+    CHECK(s.probes == 3 && acc.peek().probes == 0 && acc.peek().avgMs == 0);
+    acc.add(true, 100000);  // clamped, not wrapped
+    CHECK(acc.peek().maxMs == 0xffff);
+
+    inet::Outages o;
+    CHECK(!o.probe(true, 0).ended);
+    auto c = o.probe(false, 30);
+    CHECK(!c.started && !o.down());
+    c = o.probe(false, 60);
+    CHECK(!c.started);
+    c = o.probe(false, 90);  // third failure in a row: down since the first
+    CHECK(c.started && c.since == 30 && o.down());
+    CHECK(!o.probe(false, 120).started);  // reported once
+    c = o.probe(true, 150);
+    CHECK(c.ended && c.since == 30 && c.seconds == 120 && !o.down());
+    // Two failures then an answer: not an outage.
+    o.probe(false, 200);
+    o.probe(false, 230);
+    c = o.probe(true, 260);
+    CHECK(!c.ended && !c.started);
+    // The uplink dropping resets the count.
+    o.probe(false, 300);
+    o.probe(false, 330);
+    o.reset();
+    CHECK(!o.probe(false, 360).started);
+}
+
 static void testDoh()
 {
     std::array<char, 64> host{};
@@ -813,10 +1005,15 @@ int main(int argc, char** argv)
     testDnsPacket();
     testDoh();
     testBypassGuard();
+    testServices();
     testNotifyParse();
     testBackupReader();
+    testMacSet();
     testTxPower();
     testTopN();
+    testSchedules();
+    testWakeTimes();
+    testInternetMonitor();
     std::printf(failures ? "%d FAILED\n" : "all host tests passed\n", failures);
     return failures ? 1 : 0;
 }
