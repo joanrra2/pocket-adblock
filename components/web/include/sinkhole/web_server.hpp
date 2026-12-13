@@ -24,6 +24,8 @@
 #include "sinkhole/dns_server.hpp"
 #include "sinkhole/domain_filter.hpp"
 #include "sinkhole/domain_list.hpp"
+#include "sinkhole/schedules.hpp"
+#include "sinkhole/known_devices.hpp"
 #include "sinkhole/internet_monitor.hpp"
 #include "sinkhole/stats.hpp"
 #include "sinkhole/updaters.hpp"
@@ -54,6 +56,9 @@ struct WebDeps {  // NOSONAR the services the web UI uses, passed in one place
     History& history;
     LanDhcp& dhcp;
     DeviceNames& names;
+    Schedules& schedules;
+    ServiceRules& services;
+    KnownDevices& known;
     InternetMonitor& inet;
     Notifier* notifier;  // nullptr without CONFIG_SINKHOLE_NOTIFY
     void (*applyUpstream)(void* ctx);
@@ -105,6 +110,15 @@ private:
     esp_err_t postRecords(httpd_req_t* req);
     esp_err_t postBlocking(httpd_req_t* req);
     esp_err_t postBan(httpd_req_t* req);
+    esp_err_t getSchedules(httpd_req_t* req);
+    esp_err_t postSchedules(httpd_req_t* req);
+    esp_err_t addSchedule(httpd_req_t* req, const char* form);
+    esp_err_t getWakeTimes(httpd_req_t* req);
+    esp_err_t postWakeTimes(httpd_req_t* req);
+    esp_err_t getServices(httpd_req_t* req);
+    esp_err_t postServices(httpd_req_t* req);
+    esp_err_t getNewDevices(httpd_req_t* req);
+    esp_err_t postNewDevices(httpd_req_t* req);
     esp_err_t getSettings(httpd_req_t* req);
     esp_err_t postSettings(httpd_req_t* req);
     esp_err_t postWifi(httpd_req_t* req);

@@ -110,6 +110,9 @@ struct Settings {
 
     // ---- v17 ----
     uint8_t powerSave;  // power::Mode (sinkhole/power.hpp); 0 = Balanced
+
+    // ---- v18 ----
+    char tz[48];  // POSIX time zone for schedules, e.g. CET-1CEST,M3.5.0,M10.5.0/3; "" = UTC
 };
 
 // Notifications (CONFIG_SINKHOLE_NOTIFY builds). Their own NVS blob ("notify"),
@@ -131,7 +134,7 @@ class Config {
 public:
     // Bump when fields are appended to Settings, and add the previous version's
     // byte length to Config::validBytes() so stored settings migrate.
-    static constexpr uint16_t kVersion = 17;
+    static constexpr uint16_t kVersion = 18;
 
     esp_err_t load();  // defaults if missing / older version
     Settings get();    // copy, thread-safe (~1 KB: avoid on small stacks)
@@ -190,7 +193,8 @@ public:
     // Hash pass into s (new random salt).
     static esp_err_t hashAdmin(Settings& s, const char* pass);
 
-    static constexpr uint16_t kNotifyVersion = 2;  // 2: events::Watch exists (turned on when upgrading)
+    // 2: events::Watch exists, 3: events::NewDevice exists (each turned on when upgrading)
+    static constexpr uint16_t kNotifyVersion = 3;
     static void applyNotifyDefaults(NotifySettings& n);
     // Stored / backed-up notification blob -> current layout. False if unusable.
     static bool upgradeNotify(const uint8_t* raw, size_t len, NotifySettings& out);

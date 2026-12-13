@@ -126,6 +126,15 @@ void MqttBridge::onHostResult(void* ctx, const char* name, const char* result)  
     self->enqueue(topic.data(), result, true);
 }
 
+void MqttBridge::onNewDevice(void* ctx, const char* json)  // NOSONAR C-style listener signature
+{
+    auto* self = static_cast<MqttBridge*>(ctx);
+    if (!self->connected_) return;
+    std::array<char, 80> topic{};
+    snprintf(topic.data(), topic.size(), "%s/new_device", self->prefix_);
+    self->enqueue(topic.data(), json, false);
+}
+
 void MqttBridge::onHostRemoved(void* ctx, const char* name)  // NOSONAR C-style listener signature
 {
     auto* self = static_cast<MqttBridge*>(ctx);
