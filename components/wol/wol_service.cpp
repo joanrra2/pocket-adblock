@@ -1,5 +1,6 @@
 #include <array>
 #include <cstring>
+#include <ctime>
 
 #include <cerrno>
 #include <fcntl.h>
@@ -7,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "lwip/sockets.h"
+#include "sinkhole/boot_log.hpp"
 #include "sinkhole/text.hpp"
 #include "sinkhole/wol.hpp"
 
@@ -90,6 +92,7 @@ esp_err_t WolService::begin()
             hosts_[i].host.name[sizeof(hosts_[i].host.name) - 1] = '\0';
         }
     }
+    times_.load();
     return task_.start("wol_probe", &WolService::taskEntry, this, 2) ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
@@ -151,6 +154,7 @@ esp_err_t WolService::remove(const char* name)
         count_--;
         err = saveLocked();
     }
+    times_.forget(gone.data());
     // Gone from the list even when saving failed, so the listener hears of it either way.
     if (removedListener_) removedListener_(removedCtx_, gone.data());
     return err;
@@ -417,6 +421,22 @@ void WolService::updateWakeLocked(int j, bool up, uint32_t now, uint32_t since)
 
 // Every host with an IP is checked every kProbeIntervalMs; a host being
 // woken is checked every 3 s until it answers or its deadline passes.
+// Local time (NTP and Settings::tz); nothing happens until the clock is set.
+void WolService::runWakeTimes()
+{
+    const time_t now = time(nullptr);
+    tm local{};
+    if (!BootLog::timeKnown() || localtime_r(&now, &local) == nullptr) return;
+    WakeTimes::Name due{};
+    // A second wake for the same host just finds it waking or online.
+    while (times_.takeDue(local.tm_year, local.tm_yday, (local.tm_wday + 6) % 7, local.tm_hour * 60 + local.tm_min,
+                          due)) {
+        const esp_err_t err = wakeAndVerify(due.data());
+        ESP_LOGI(TAG, "scheduled wake of %s: %s", due.data(),
+                 err == ESP_ERR_INVALID_STATE ? "already online" : esp_err_to_name(err));
+    }
+}
+
 void WolService::run()
 {
     uint32_t tick = 0;
@@ -425,6 +445,7 @@ void WolService::run()
         tick++;
         reportResults();
         if (!wifi_.connected()) continue;
+        if (tick % 10 == 0) runWakeTimes();
         const bool routine = tick % (kProbeIntervalMs / 1000) == 0;
         for (size_t i = 0; i < kCapacity; i++) {
             WolHost h;
