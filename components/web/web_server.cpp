@@ -145,6 +145,8 @@ const WebServer::Route WebServer::kRoutes[] = {
     {"/api/reboot", HTTP_POST, &WebServer::postReboot, true},
     {"/api/wol", HTTP_GET, &WebServer::getWol, true},
     {"/api/wol", HTTP_POST, &WebServer::postWol, true},
+    {"/api/waketimes", HTTP_GET, &WebServer::getWakeTimes, true},
+    {"/api/waketimes", HTTP_POST, &WebServer::postWakeTimes, true},
     {"/api/restarts", HTTP_GET, &WebServer::getRestarts, true},
     {"/api/logs", HTTP_GET, &WebServer::getLogs, true},
     {"/api/names", HTTP_POST, &WebServer::postNames, true},
