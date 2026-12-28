@@ -20,6 +20,9 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Icomponents/blocklist/include -Icomponents/dns/include -Icomponents/notify/include -Icomponents/web/include -Icomponents/core/include -Icomponents/stats/include -Icomponents/wol/include \
               test/host/test_logic.cpp -o test_logic
           ./test_logic
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -Itest/host/stubs_config -Icomponents/core/include \
+              test/host/test_config.cpp components/core/config.cpp -o test_config
+          ./test_config
       - name: Lists from tools/build_blocklist.py read the same on the device (v2 and v4)
         run: |
           # Names with listed parents too, so pruning is covered.
