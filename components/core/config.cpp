@@ -348,6 +348,7 @@ esp_err_t Config::load()
     if (n >= sizeof(version)) memcpy(&version, raw, sizeof(version));
     if (err != ESP_OK || !upgrade(raw, n, s_)) {
         ESP_LOGW(TAG, "no usable stored settings (%s), using defaults", esp_err_to_name(err));
+        if (err != ESP_OK) applyDefaults(s_);  // upgrade() did it otherwise
         // Only a missing blob is replaced. One this build cannot read stays as
         // it is until settings are changed here, so flashing the newer firmware
         // back still finds it.
